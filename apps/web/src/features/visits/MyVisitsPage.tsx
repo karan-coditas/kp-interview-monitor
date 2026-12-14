@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CalendarDays, Plus, Pencil, XCircle, Loader2 } from 'lucide-react';
+import { SOCKET_EVENTS } from '@ivms/shared';
 import { useAuth } from '@/lib/auth-context';
+import { useSocket } from '@/lib/socket-context';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,37 +60,35 @@ function CancelDialog({
   const mutation = useMutation({
     mutationFn: () => cancelVisit(visitId, reason, accessToken!),
     onSuccess: () => {
-      toast.success('Visit cancelled');
       void qc.invalidateQueries({ queryKey: ['visits'] });
+      toast.success('Visit cancelled');
       onDone();
     },
     onError: () => toast.error('Failed to cancel visit'),
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-lg">
-        <h3 className="mb-4 text-base font-semibold">Cancel visit</h3>
-        <label className="mb-1 block text-sm font-medium">Reason (required)</label>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="w-full max-w-sm rounded-xl bg-background p-6 shadow-xl">
+        <h3 className="mb-3 font-semibold">Cancel Visit</h3>
         <textarea
-          className="mb-4 w-full rounded-md border p-2 text-sm"
+          className="w-full rounded-md border p-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           rows={3}
+          placeholder="Reason for cancellation (required)"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="Enter a reason for cancellation…"
         />
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={onDone} disabled={mutation.isPending}>
+        <div className="mt-4 flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={onDone}>
             Back
           </Button>
           <Button
             variant="destructive"
-            size="sm"
+            className="flex-1"
             disabled={!reason.trim() || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
-            {mutation.isPending && <Loader2 className="animate-spin" />}
-            Confirm cancel
+            {mutation.isPending ? <Loader2 className="animate-spin size-4" /> : 'Cancel Visit'}
           </Button>
         </div>
       </div>
@@ -137,21 +137,25 @@ function VisitCard({ visit }: { visit: Visit }) {
             {canEdit && (
               <Button asChild variant="outline" size="sm">
                 <Link to={`/ta/schedule?edit=${visit.id}`}>
-                  <Pencil />
+                  <Pencil className="mr-1.5 size-3.5" />
                   Edit
                 </Link>
               </Button>
             )}
             {canCancel && (
-              <Button variant="outline" size="sm" onClick={() => setCancelling(true)}>
-                <XCircle />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setCancelling(true)}
+              >
+                <XCircle className="mr-1.5 size-3.5" />
                 Cancel
               </Button>
             )}
           </div>
         </CardContent>
       </Card>
-
       {cancelling && <CancelDialog visitId={visit.id} onDone={() => setCancelling(false)} />}
     </>
   );
@@ -159,6 +163,8 @@ function VisitCard({ visit }: { visit: Visit }) {
 
 export function MyVisitsPage() {
   const { accessToken } = useAuth();
+  const socket = useSocket();
+  const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('today');
 
   const today = todayIso();
@@ -175,6 +181,22 @@ export function MyVisitsPage() {
     queryFn: () => listVisits(params, accessToken!),
     enabled: !!accessToken,
   });
+
+  // SEC-09: Real-time arrival notification for TA
+  useEffect(() => {
+    if (!socket) return;
+    function onArrived(data: { visitId?: string; candidateName?: string }) {
+      toast.info(
+        data.candidateName
+          ? `${data.candidateName} has arrived at the security gate`
+          : 'A candidate has arrived at the security gate',
+        { duration: 8000 },
+      );
+      void qc.invalidateQueries({ queryKey: ['visits'] });
+    }
+    socket.on(SOCKET_EVENTS.VISIT_ARRIVED, onArrived);
+    return () => { socket.off(SOCKET_EVENTS.VISIT_ARRIVED, onArrived); };
+  }, [socket, qc]);
 
   // Client-side filter for upcoming / past tabs
   const visits = allVisits.filter((v) => {
