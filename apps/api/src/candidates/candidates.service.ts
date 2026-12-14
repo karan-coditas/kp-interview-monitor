@@ -1,5 +1,12 @@
-import { ConflictException, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { Prisma } from '@ivms/db';
+import type { Role } from '@ivms/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateCandidateDto {
@@ -28,6 +35,28 @@ export class CandidatesService {
       }
       throw err;
     }
+  }
+
+  async update(id: string, dto: Partial<CreateCandidateDto>, actor: { id: string; role: Role }) {
+    const candidate = await this.prisma.candidate.findUnique({ where: { id } });
+    if (!candidate) throw new NotFoundException(`Candidate ${id} not found`);
+
+    // Block edits after the candidate's first check-in
+    const firstCheckin = await this.prisma.visit.findFirst({
+      where: {
+        candidateId: id,
+        checkedInAt: { not: null },
+      },
+      select: { id: true },
+    });
+    if (firstCheckin) {
+      throw new ForbiddenException('Candidate cannot be edited after first check-in');
+    }
+
+    return this.prisma.candidate.update({
+      where: { id },
+      data: dto,
+    });
   }
 
   search(query: string) {

@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '@/lib/auth-context';
 import { useSocketToasts } from '@/lib/use-socket-toasts';
+import { useIdleTimeout } from '@/lib/use-idle-timeout';
 import { NotificationBell } from '@/components/layout/NotificationBell';
 
 function navCls({ isActive }: { isActive: boolean }) {
@@ -48,6 +49,7 @@ function RoleNav() {
 function LayoutContent() {
   const { user } = useAuth();
   useSocketToasts();
+  useIdleTimeout();
 
   return (
     <div className="min-h-screen bg-muted/40">
