@@ -1,5 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '@/lib/auth-context';
+import { useSocketToasts } from '@/lib/use-socket-toasts';
+import { NotificationBell } from '@/components/layout/NotificationBell';
 
 function navCls({ isActive }: { isActive: boolean }) {
   return `text-sm font-medium transition-colors ${
@@ -43,8 +45,9 @@ function RoleNav() {
   return null;
 }
 
-export function AppLayout() {
+function LayoutContent() {
   const { user } = useAuth();
+  useSocketToasts();
 
   return (
     <div className="min-h-screen bg-muted/40">
@@ -57,6 +60,7 @@ export function AppLayout() {
           <RoleNav />
           {user && (
             <div className="ml-auto flex items-center gap-3">
+              <NotificationBell />
               <span className="text-xs text-muted-foreground">{user.name}</span>
               <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium">
                 {user.role ?? 'No role'}
@@ -70,4 +74,8 @@ export function AppLayout() {
       </main>
     </div>
   );
+}
+
+export function AppLayout() {
+  return <LayoutContent />;
 }

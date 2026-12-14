@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { createQueryClient } from './query-client';
 import { AuthProvider } from '@/lib/auth-context';
+import { SocketProvider } from '@/lib/socket-context';
 
 interface ProvidersProps {
   children: ReactNode;
@@ -14,8 +15,10 @@ export function Providers({ children, queryClient }: ProvidersProps) {
   return (
     <AuthProvider>
       <QueryClientProvider client={client}>
-        {children}
-        <Toaster richColors position="top-right" />
+        <SocketProvider>
+          {children}
+          <Toaster richColors position="top-right" />
+        </SocketProvider>
       </QueryClientProvider>
     </AuthProvider>
   );

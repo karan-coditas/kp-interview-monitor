@@ -204,6 +204,9 @@ importers:
       howler:
         specifier: ^2.2.4
         version: 2.2.4
+      html5-qrcode:
+        specifier: ^2.3.9
+        version: 2.3.9
       lucide-react:
         specifier: ^1.91.0
         version: 1.91.0(@types/react@18.3.32)(react@18.3.1)
@@ -4149,6 +4152,9 @@ packages:
   html-encoding-sniffer@6.0.0:
     resolution: {integrity: sha512-CV9TW3Y3f8/wT0BRFc1/KAVQ3TUHiXmaAb6VW9vtiMFf7SLoMd1PdAc4W3KFOFETBJUb90KatHqlsZMWV+R9Gg==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
+
+  html5-qrcode@2.3.9:
+    resolution: {integrity: sha512-ZzaXRSeaFpdjzaqMpGPEsBLe3eQx+1hpjyFQMhzLcQ/vgdZ1TqAxrtr9tftcRTeAmi7ajfIR1gqups+NN0Kf9w==}
 
   http-cache-semantics@4.3.0:
     resolution: {integrity: sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==}
@@ -9813,6 +9819,8 @@ snapshots:
       '@exodus/bytes': 1.16.0(@noble/hashes@1.8.2)
     transitivePeerDependencies:
       - '@noble/hashes'
+
+  html5-qrcode@2.3.9: {}
 
   http-cache-semantics@4.3.0: {}
 
