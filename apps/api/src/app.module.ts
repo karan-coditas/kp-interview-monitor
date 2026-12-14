@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { BullModule } from '@nestjs/bullmq';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
@@ -17,6 +18,12 @@ import { VisitsModule } from './visits/visits.module';
 @Module({
   imports: [
     ConfigModule,
+    BullModule.forRootAsync({
+      inject: [ENV],
+      useFactory: (env: Env) => ({
+        connection: { url: env.REDIS_URL },
+      }),
+    }),
     LoggerModule.forRootAsync({
       inject: [ENV],
       useFactory: (env: Env) => ({

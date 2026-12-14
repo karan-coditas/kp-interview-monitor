@@ -19,12 +19,14 @@
     "bullmq": "^5.81.6",
     "ioredis": "^5.11.1",
     "nodemailer": "^10.6.7",
+    "qrcode": "^1.5.4",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.5",
     "@vitest/coverage-v8": "^5.1.2",
     "pino-pretty": "^13.2.0",
     "tsup": "^8.5.0",

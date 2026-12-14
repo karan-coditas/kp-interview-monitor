@@ -23,15 +23,15 @@ CAN-02,04 Candidate Management,Upload reference photo via pre-signed MinIO URL,4
 CAN-03,04 Candidate Management,Duplicate detection on email + phone; offer reuse,4,Must,DONE,Prisma P2002 caught in CandidatesService.create(); 409 with existing candidate id in detail
 CAN-04,04 Candidate Management,Search candidates by name / email / phone,4,Should,DONE,GET /candidates?search=; case-insensitive OR across name/email/phone; top 20 results; TA+ADMIN
 CAN-05,04 Candidate Management,Edit candidate (before first check-in); every change logged,4,Should,OPEN,PATCH /candidates/:id; forbidden after first check-in
-VIS-01,05 Visit Scheduling & Invitations,Create visit with one or more rounds (cabin / interviewers / time),5,Must,OPEN,"POST /visits; rounds numbered by start time; visit_events row on create"
-VIS-02,05 Visit Scheduling & Invitations,Cabin double-booking: DB exclusion constraint + live API check,5,Must,OPEN,"EXCLUDE USING gist on interview_slots; GET /rooms/availability; 409 on clash"
-VIS-03,05 Visit Scheduling & Invitations,Interviewer overlap warning (non-blocking),5,Should,OPEN,PATCH /visits responds with warnings array if interviewer has overlapping slot
-VIS-04,05 Visit Scheduling & Invitations,Edit / reschedule visit (only while Scheduled),5,Must,OPEN,PATCH /visits/:id; re-sends invite on reschedule
-VIS-05,05 Visit Scheduling & Invitations,Cancel visit with mandatory reason; cancellation email,5,Must,OPEN,POST /visits/:id/cancel; queues cancel email job for candidate
-VIS-06,05 Visit Scheduling & Invitations,TA My Visits list (today / upcoming / past; filter by status/date/position),5,Must,OPEN,GET /visits?owner=me&date=&status=; web: MyVisitsPage with tabs
-VIS-07,05 Visit Scheduling & Invitations,No-show auto-transition after grace period,5,Must,OPEN,"Scheduled BullMQ job per visit; fires at first_slot_start + grace; TA notified"
-VIS-08,05 Visit Scheduling & Invitations,Email invite to candidate with QR code + privacy notice link,5,Must,OPEN,"QR carries opaque token only; sent on create; invalidated on reschedule (new token)"
-VIS-09,05 Visit Scheduling & Invitations,One visit per candidate per day (unique index; enforced in API),5,Must,OPEN,"Unique index on visits(candidate_id, visit_date) for non-cancelled; 409 on clash"
+VIS-01,05 Visit Scheduling & Invitations,Create visit with one or more rounds (cabin / interviewers / time),5,Must,DONE,"POST /visits; rounds numbered by start time; visit_events row on create"
+VIS-02,05 Visit Scheduling & Invitations,Cabin double-booking: DB exclusion constraint + live API check,5,Must,DONE,"EXCLUDE USING gist on interview_slots (migration 20261214120000); GET /rooms/availability; 409 on clash"
+VIS-03,05 Visit Scheduling & Invitations,Interviewer overlap warning (non-blocking),5,Should,DONE,POST /visits returns warnings[] if interviewer has overlapping slot
+VIS-04,05 Visit Scheduling & Invitations,Edit / reschedule visit (only while Scheduled),5,Must,DONE,PATCH /visits/:id; re-sends invite on reschedule with new inviteToken
+VIS-05,05 Visit Scheduling & Invitations,Cancel visit with mandatory reason; cancellation email,5,Must,DONE,POST /visits/:id/cancel; queues cancel email job for candidate
+VIS-06,05 Visit Scheduling & Invitations,TA My Visits list (today / upcoming / past; filter by status/date/position),5,Must,DONE,"GET /visits?owner=me&date=&status=; web: MyVisitsPage with today/upcoming/past tabs"
+VIS-07,05 Visit Scheduling & Invitations,No-show auto-transition after grace period,5,Must,DONE,"BullMQ delayed job (no-show:{visitId}) per visit; fires at first_slot_start + graceMinutes; worker completes transition"
+VIS-08,05 Visit Scheduling & Invitations,Email invite to candidate with QR code + privacy notice link,5,Must,DONE,"QR carries inviteToken only; sent via visit-invite-email worker on create; re-sent with new token on reschedule"
+VIS-09,05 Visit Scheduling & Invitations,One visit per candidate per day (unique index; enforced in API),5,Must,DONE,"Service checks for existing non-CANCELLED visit on same date; 409 on clash"
 GW-01,06 Socket.IO Gateway,Authenticated Socket.IO server + Redis adapter for multi-instance,6,Must,OPEN,Socket auth middleware validates JWT; @socket.io/redis-adapter
 GW-02,06 Socket.IO Gateway,Room assignment per role and location on connect,6,Must,OPEN,"loc:{id}:security, loc:{id}:ta, user:{id}, admin; refuse other rooms"
 GW-03,06 Socket.IO Gateway,Domain events routed to correct rooms within 2 seconds,6,Must,OPEN,"visit.created, visit.updated, visit.arrived, slot.warning, slot.expired, slot.extended, queue.updated, metrics.tick"

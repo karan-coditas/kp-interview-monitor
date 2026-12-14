@@ -14,6 +14,7 @@ import { createSlotSweeperProcessor } from './processors/slot-sweeper.processor'
 import { createSlotWarnProcessor } from './processors/slot-warn.processor';
 import { createSystemProcessor } from './processors/system.processor';
 import { createVisitCancelEmailProcessor } from './processors/visit-cancel-email.processor';
+import { createVisitInviteEmailProcessor } from './processors/visit-invite-email.processor';
 import { createVisitNoShowProcessor } from './processors/visit-no-show.processor';
 
 async function main(): Promise<void> {
@@ -27,7 +28,8 @@ async function main(): Promise<void> {
 
   const workers = [
     new Worker(QUEUE_NAMES.SYSTEM, createSystemProcessor(logger), { connection }),
-    new Worker(QUEUE_NAMES.VISIT_NO_SHOW, createVisitNoShowProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.VISIT_INVITE_EMAIL, createVisitInviteEmailProcessor(logger, mailer, env.MAIL_FROM), { connection }),
+    new Worker(QUEUE_NAMES.VISIT_NO_SHOW, createVisitNoShowProcessor(logger, prisma), { connection }),
     new Worker(
       QUEUE_NAMES.VISIT_CANCEL_EMAIL,
       createVisitCancelEmailProcessor(logger, mailer, env.MAIL_FROM),

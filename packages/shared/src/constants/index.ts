@@ -4,6 +4,7 @@ export const API_PREFIX = 'api/v1';
 /** BullMQ queue names shared by the API (producer) and worker (consumer). */
 export const QUEUE_NAMES = {
   SYSTEM: 'system',
+  VISIT_INVITE_EMAIL: 'visit-invite-email',
   VISIT_NO_SHOW: 'visit-no-show',
   VISIT_CANCEL_EMAIL: 'visit-cancel-email',
   SLOT_WARN: 'slot-warn',
