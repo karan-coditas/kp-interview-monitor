@@ -6,10 +6,11 @@ import { useAuth } from '@/lib/auth-context';
 import { useSocket } from '@/lib/socket-context';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { listTodayVisits, type SecurityVisit } from '@/features/security/api';
+import { listTodayVisits, startSlot, endSlot, type SecurityVisit } from '@/features/security/api';
 import { QrScanModal } from '@/features/security/QrScanModal';
 import { ArriveDrawer } from '@/features/security/ArriveDrawer';
 import { VerifyDrawer } from '@/features/security/VerifyDrawer';
+import { CheckoutDrawer } from '@/features/security/CheckoutDrawer';
 
 // ---------------------------------------------------------------------------
 // Status → column mapping
@@ -78,21 +79,66 @@ function formatTime(iso: string): string {
 function VisitCard({
   visit,
   now,
+  token,
   onArrive,
   onVerify,
+  onCheckout,
+  onRefresh,
 }: {
   visit: SecurityVisit;
   now: number;
+  token: string;
   onArrive: (v: SecurityVisit) => void;
   onVerify: (v: SecurityVisit) => void;
+  onCheckout: (v: SecurityVisit) => void;
+  onRefresh: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
+
   const activeSlot = visit.slots.find(
     (s) => s.status === 'IN_INTERVIEW' || s.status === 'OVERTIME',
-  ) ?? visit.slots[0];
+  );
+  const scheduledSlot = visit.slots.find((s) => s.status === 'SCHEDULED');
+  const displaySlot = activeSlot ?? scheduledSlot ?? visit.slots[0];
 
   const isOvertime = visit.status === 'OVERTIME';
   const canArrive = visit.status === 'SCHEDULED';
   const canVerify = visit.status === 'ARRIVED' || visit.status === 'CHECKED_IN';
+  // Start: visit is CHECKED_IN and there is a SCHEDULED slot to start
+  const canStart = visit.status === 'CHECKED_IN' && !!scheduledSlot;
+  // End: there is an active IN_INTERVIEW or OVERTIME slot
+  const canEnd = !!activeSlot && (visit.status === 'IN_INTERVIEW' || visit.status === 'OVERTIME');
+  // Checkout: visit is CHECKED_IN with no active slot (all rounds done) OR any terminal-eligible status
+  const canCheckout =
+    (visit.status === 'CHECKED_IN' && !activeSlot && !scheduledSlot) ||
+    visit.status === 'IN_INTERVIEW' ||
+    visit.status === 'OVERTIME';
+
+  async function handleStart() {
+    if (!scheduledSlot) return;
+    setBusy(true);
+    try {
+      await startSlot(scheduledSlot.id, token);
+      onRefresh();
+    } catch {
+      // error surfaced via toast by use-socket-toasts
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEnd() {
+    if (!activeSlot) return;
+    setBusy(true);
+    try {
+      await endSlot(activeSlot.id, token);
+      onRefresh();
+    } catch {
+      // error surfaced via toast by use-socket-toasts
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div
@@ -111,17 +157,17 @@ function VisitCard({
           variant={isOvertime ? 'destructive' : 'secondary'}
           className="shrink-0 text-[10px]"
         >
-          {visit.status.replace('_', ' ')}
+          {visit.status.replace(/_/g, ' ')}
         </Badge>
       </div>
 
-      {activeSlot && (
+      {displaySlot && (
         <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
           <p>
-            {activeSlot.room.name} · {formatTime(activeSlot.scheduledStart)}–
-            {formatTime(activeSlot.scheduledEnd)}
+            {displaySlot.room.name} · {formatTime(displaySlot.scheduledStart)}–
+            {formatTime(displaySlot.scheduledEnd)}
           </p>
-          {(visit.status === 'IN_INTERVIEW' || visit.status === 'OVERTIME') && (
+          {(visit.status === 'IN_INTERVIEW' || visit.status === 'OVERTIME') && activeSlot && (
             <p className={isOvertime ? 'font-medium text-red-500' : 'text-green-600'}>
               {formatCountdown(activeSlot.scheduledEnd, now)}
             </p>
@@ -129,16 +175,48 @@ function VisitCard({
         </div>
       )}
 
-      <div className="mt-2 flex gap-1">
+      <div className="mt-2 flex flex-wrap gap-1">
         {canArrive && (
           <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => onArrive(visit)}>
             <LogIn className="mr-1 h-3 w-3" />
             Check in
           </Button>
         )}
-        {canVerify && (
+        {canVerify && !canStart && (
           <Button size="sm" className="h-6 px-2 text-xs" onClick={() => onVerify(visit)}>
             Verify
+          </Button>
+        )}
+        {canStart && (
+          <Button
+            size="sm"
+            variant="default"
+            className="h-6 px-2 text-xs"
+            disabled={busy}
+            onClick={handleStart}
+          >
+            Start
+          </Button>
+        )}
+        {canEnd && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            disabled={busy}
+            onClick={handleEnd}
+          >
+            End slot
+          </Button>
+        )}
+        {canCheckout && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 px-2 text-xs"
+            onClick={() => onCheckout(visit)}
+          >
+            Checkout
           </Button>
         )}
       </div>
@@ -160,6 +238,7 @@ export function SecurityDashboardPage() {
   const [qrOpen, setQrOpen] = useState(false);
   const [arriveVisit, setArriveVisit] = useState<SecurityVisit | null>(null);
   const [verifyVisit, setVerifyVisit] = useState<SecurityVisit | null>(null);
+  const [checkoutVisit, setCheckoutVisit] = useState<SecurityVisit | null>(null);
 
   const locationId = user?.locationId ?? '';
 
@@ -274,8 +353,11 @@ export function SecurityDashboardPage() {
                   key={v.id}
                   visit={v}
                   now={now}
+                  token={accessToken!}
                   onArrive={setArriveVisit}
                   onVerify={setVerifyVisit}
+                  onCheckout={setCheckoutVisit}
+                  onRefresh={invalidate}
                 />
               ))}
               {columns[col].length === 0 && (
@@ -315,6 +397,17 @@ export function SecurityDashboardPage() {
             invalidate();
           }}
           onClose={() => setVerifyVisit(null)}
+        />
+      )}
+      {checkoutVisit && (
+        <CheckoutDrawer
+          visit={checkoutVisit}
+          token={accessToken!}
+          onDone={() => {
+            setCheckoutVisit(null);
+            invalidate();
+          }}
+          onClose={() => setCheckoutVisit(null)}
         />
       )}
     </div>

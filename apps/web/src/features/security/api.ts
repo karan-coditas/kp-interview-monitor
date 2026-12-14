@@ -75,3 +75,21 @@ export async function uploadToPresignedUrl(url: string, blob: Blob): Promise<voi
   });
   if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
 }
+
+export interface CheckoutInput {
+  early?: boolean;
+  reason?: string;
+  badgeReturned?: boolean;
+}
+
+export function startSlot(slotId: string, token: string) {
+  return api.post<{ success: boolean }>(`/slots/${slotId}/start`, {}, token);
+}
+
+export function endSlot(slotId: string, token: string) {
+  return api.post<{ success: boolean; nextSlotId: string | null }>(`/slots/${slotId}/end`, {}, token);
+}
+
+export function checkoutVisit(visitId: string, body: CheckoutInput, token: string) {
+  return api.post<{ success: boolean }>(`/visits/${visitId}/checkout`, body, token);
+}

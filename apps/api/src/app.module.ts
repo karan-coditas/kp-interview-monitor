@@ -16,6 +16,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { UploadsModule } from './uploads/uploads.module';
+import { SlotsModule } from './slots/slots.module';
 import { VisitsModule } from './visits/visits.module';
 
 @Module({
@@ -54,6 +55,7 @@ import { VisitsModule } from './visits/visits.module';
     NotificationsModule,
     UploadsModule,
     VisitsModule,
+    SlotsModule,
   ],
   providers: [
     // Global guards: JWT check first, then role check. Routes decorated with

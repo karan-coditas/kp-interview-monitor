@@ -57,6 +57,12 @@ export interface VerifyDto {
   denyReason?: string;
 }
 
+export interface CheckoutDto {
+  early?: boolean;
+  reason?: string;
+  badgeReturned?: boolean;
+}
+
 export interface AvailabilityQuery {
   roomId: string;
   start: Date;
@@ -701,5 +707,79 @@ export class VisitsService {
     }
 
     return { success: true, action: dto.action };
+  }
+
+  // =========================================================================
+  // CHK-01 / CHK-02 — Checkout (normal and early)
+  // =========================================================================
+
+  async checkout(id: string, dto: CheckoutDto, actor: Actor) {
+    const visit = await this.prisma.visit.findUnique({
+      where: { id },
+      include: {
+        slots: { where: { status: { notIn: ['COMPLETED', 'CANCELLED'] } } },
+        taOwner: { select: { id: true } },
+      },
+    });
+    if (!visit) throw new NotFoundException(`Visit ${id} not found`);
+
+    if (actor.locationId && visit.locationId !== actor.locationId) {
+      throw new ForbiddenException('Visit belongs to a different location');
+    }
+
+    const allowedFrom: string[] = ['CHECKED_IN', 'IN_INTERVIEW', 'OVERTIME'];
+    if (!allowedFrom.includes(visit.status)) {
+      throw new ConflictException(
+        `Cannot checkout a visit with status ${visit.status}`,
+      );
+    }
+
+    if (!dto.early) {
+      // Normal checkout: no active IN_INTERVIEW slot allowed
+      const activeSlot = visit.slots.find((s) => s.status === 'IN_INTERVIEW');
+      if (activeSlot) {
+        throw new ConflictException(
+          'An interview is still in progress. End the slot before checking out, or use early checkout.',
+        );
+      }
+    }
+
+    if (dto.early) {
+      if (!dto.reason?.trim()) {
+        throw new BadRequestException('reason is required for early checkout');
+      }
+      // Cancel all remaining active slots (workers will skip stale jobs via status check)
+      await this.prisma.interviewSlot.updateMany({
+        where: { visitId: id, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
+        data: { status: 'CANCELLED' },
+      });
+    }
+
+    await this.transition.transition({
+      visitId: id,
+      to: 'CHECKED_OUT',
+      actor,
+      event: 'visit.checked_out',
+      metadata: {
+        early: dto.early ?? false,
+        ...(dto.reason ? { reason: dto.reason } : {}),
+      },
+    });
+
+    await this.prisma.visit.update({
+      where: { id },
+      data: {
+        checkedOutAt: new Date(),
+        ...(dto.early ? { checkoutEarly: true, checkoutReason: dto.reason } : {}),
+        ...(dto.badgeReturned ? { badgeReturnedAt: new Date() } : {}),
+      },
+    });
+
+    this.eventsGateway.emitToSecurity(visit.locationId, SOCKET_EVENTS.QUEUE_UPDATED, { visitId: id });
+    this.eventsGateway.emitToSecurity(visit.locationId, SOCKET_EVENTS.VISIT_UPDATED, { visitId: id, status: 'CHECKED_OUT' });
+    this.eventsGateway.emitToUser(visit.taOwner.id, SOCKET_EVENTS.VISIT_UPDATED, { visitId: id, status: 'CHECKED_OUT' });
+    this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_UPDATED, { visitId: id, status: 'CHECKED_OUT' });
+
+    return { success: true };
   }
 }

@@ -43,7 +43,7 @@ async function main(): Promise<void> {
     new Worker(QUEUE_NAMES.SLOT_WARN, createSlotWarnProcessor(logger, prisma, socketEmitter), { connection }),
     new Worker(QUEUE_NAMES.SLOT_EXPIRE, createSlotExpireProcessor(logger, prisma, socketEmitter), { connection }),
     new Worker(QUEUE_NAMES.SLOT_SWEEPER, createSlotSweeperProcessor(logger, prisma, socketEmitter), { connection }),
-    new Worker(QUEUE_NAMES.EOD_SWEEP, createEodSweepProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.EOD_SWEEP, createEodSweepProcessor(logger, prisma, socketEmitter), { connection }),
     new Worker(
       QUEUE_NAMES.FEEDBACK_REMINDER,
       createFeedbackReminderProcessor(logger, mailer, env.MAIL_FROM),
@@ -73,6 +73,34 @@ async function main(): Promise<void> {
     { name: 'data-retention', data: { runAt: new Date().toISOString(), retentionYears: 3 } },
   );
 
+  // CHK-03: Schedule per-location EOD sweeps based on each location's eodTime + timezone.
+  // eodTime is stored as "HH:MM" in the location's local timezone.
+  // We convert to a UTC cron pattern at schedule time (approximation; will drift at DST).
+  const eodQueue = new Queue(QUEUE_NAMES.EOD_SWEEP, { connection });
+  const locations = await prisma.location.findMany({
+    select: { id: true, timezone: true, eodTime: true },
+  });
+  for (const loc of locations) {
+    const [hStr, mStr] = loc.eodTime.split(':');
+    const localHour = parseInt(hStr ?? '21', 10);
+    const localMin = parseInt(mStr ?? '0', 10);
+    // Compute approximate UTC offset for this timezone using a reference date
+    const refDate = new Date();
+    const utcOffsetMs =
+      new Date(refDate.toLocaleString('en-US', { timeZone: 'UTC' })).getTime() -
+      new Date(refDate.toLocaleString('en-US', { timeZone: loc.timezone })).getTime();
+    const utcOffsetHours = Math.round(utcOffsetMs / 3_600_000);
+    let utcHour = (localHour + utcOffsetHours + 24) % 24;
+    const pattern = `${localMin} ${utcHour} * * *`;
+    const today = new Date().toISOString().slice(0, 10);
+    await eodQueue.upsertJobScheduler(
+      `eod-${loc.id}`,
+      { pattern },
+      { name: 'eod-sweep', data: { locationId: loc.id, date: today } },
+    );
+    logger.info({ locationId: loc.id, pattern }, 'eod-sweep: scheduled');
+  }
+
   const healthServer = createHealthServer({
     database: () => pingDatabase(prisma),
     redis: async () => (await connection.ping()) === 'PONG',
@@ -87,6 +115,7 @@ async function main(): Promise<void> {
     await Promise.all(workers.map((w) => w.close()));
     await sweeperQueue.close();
     await retentionQueue.close();
+    await eodQueue.close();
     await connection.quit();
     pubRedis.disconnect();
     await prisma.$disconnect();

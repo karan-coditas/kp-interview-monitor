@@ -182,7 +182,7 @@ export function ArriveDrawer({ visit, token, onDone, onClose }: Props) {
               </Button>
               <Button className="flex-1" onClick={() => arriveMutation.mutate()} disabled={isLoading}>
                 {isLoading ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {step === 'uploading' ? 'Uploading…' : 'Checking in…'}</>
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {'Checking in…'}</>
                 ) : (
                   'Confirm Check-in'
                 )}

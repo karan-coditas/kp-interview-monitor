@@ -14,7 +14,7 @@ import type { User } from '@ivms/db';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
-import { VisitsService } from './visits.service';
+import { VisitsService, type CheckoutDto } from './visits.service';
 
 const roundSchema = z.object({
   roomId: z.string().min(1),
@@ -52,6 +52,12 @@ const verifySchema = z.object({
   privacyConfirmed: z.boolean().optional(),
   badgeHandedOver: z.boolean().optional(),
   denyReason: z.string().min(1).optional(),
+});
+
+const checkoutSchema = z.object({
+  early: z.boolean().optional(),
+  reason: z.string().min(1).optional(),
+  badgeReturned: z.boolean().optional(),
 });
 
 @Controller('visits')
@@ -197,6 +203,24 @@ export class VisitsController {
       throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
     }
     return this.visits.verify(id, parsed.data, {
+      id: user.id,
+      role: user.role!,
+      locationId: user.locationId,
+    });
+  }
+
+  // =========================================================================
+  // CHK-01 / CHK-02 — Checkout (normal and early) — US-08-01 / US-08-02
+  // =========================================================================
+
+  @Post(':id/checkout')
+  @Roles('SECURITY', 'TA', 'ADMIN')
+  async checkout(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: User) {
+    const parsed = checkoutSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
+    }
+    return this.visits.checkout(id, parsed.data as CheckoutDto, {
       id: user.id,
       role: user.role!,
       locationId: user.locationId,

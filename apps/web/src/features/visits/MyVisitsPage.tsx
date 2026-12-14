@@ -9,7 +9,8 @@ import { useSocket } from '@/lib/socket-context';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { listVisits, cancelVisit, type Visit } from './api';
+import { listVisits, cancelVisit, type Visit, type SlotSummary } from './api';
+import { ExtendSlotDrawer } from '@/features/ta/ExtendSlotDrawer';
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive'> = {
   SCHEDULED: 'secondary',
@@ -97,9 +98,16 @@ function CancelDialog({
 }
 
 function VisitCard({ visit }: { visit: Visit }) {
+  const { accessToken } = useAuth();
+  const qc = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
+  const [extendSlot, setExtendSlot] = useState<SlotSummary | null>(null);
+
   const canEdit = visit.status === 'SCHEDULED';
   const canCancel = visit.status === 'SCHEDULED' || visit.status === 'ARRIVED';
+  const activeSlot = visit.slots.find(
+    (s) => s.status === 'IN_INTERVIEW' || s.status === 'OVERTIME',
+  );
 
   return (
     <>
@@ -128,18 +136,32 @@ function VisitCard({ visit }: { visit: Visit }) {
                   <CalendarDays className="size-3.5 shrink-0" />
                   Round {slot.slotNumber} · {slot.room.name} ·{' '}
                   {formatTime(slot.scheduledStart)} – {formatTime(slot.scheduledEnd)}
+                  {(slot.status === 'IN_INTERVIEW' || slot.status === 'OVERTIME') && (
+                    <Badge variant={slot.status === 'OVERTIME' ? 'destructive' : 'default'} className="ml-1 text-[10px]">
+                      {slot.status.replace('_', ' ')}
+                    </Badge>
+                  )}
                 </li>
               ))}
             </ul>
           )}
 
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             {canEdit && (
               <Button asChild variant="outline" size="sm">
                 <Link to={`/ta/schedule?edit=${visit.id}`}>
                   <Pencil className="mr-1.5 size-3.5" />
                   Edit
                 </Link>
+              </Button>
+            )}
+            {activeSlot && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setExtendSlot(activeSlot)}
+              >
+                +15 min
               </Button>
             )}
             {canCancel && (
@@ -157,6 +179,18 @@ function VisitCard({ visit }: { visit: Visit }) {
         </CardContent>
       </Card>
       {cancelling && <CancelDialog visitId={visit.id} onDone={() => setCancelling(false)} />}
+      {extendSlot && (
+        <ExtendSlotDrawer
+          slot={extendSlot}
+          candidateName={visit.candidate.name}
+          token={accessToken!}
+          onDone={() => {
+            setExtendSlot(null);
+            void qc.invalidateQueries({ queryKey: ['visits'] });
+          }}
+          onClose={() => setExtendSlot(null)}
+        />
+      )}
     </>
   );
 }
