@@ -14,9 +14,11 @@ import type { Request, Response } from 'express';
 import type { User } from '@ivms/db';
 import { ENV, type Env } from '../config/env';
 import { AuthService } from './auth.service';
+import { Public } from './decorators/public.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 @Controller('auth')
+@Public()
 export class AuthController {
   constructor(
     private authService: AuthService,
