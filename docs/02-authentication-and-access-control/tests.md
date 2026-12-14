@@ -1,0 +1,26 @@
+# 02 Authentication and Access Control — Minimum Test Cases
+
+These are the minimum test cases needed to accept the authentication and access control module; they are not exhaustive.
+
+| ID | Title | Type | Preconditions | Steps | Expected result | Covers |
+| --- | --- | --- | --- | --- | --- | --- |
+| TC-02-01 | Company account signs in | E2E | Active TA user on company domain | 1) Open app 2) Sign in with Google 3) Inspect cookies and `/me` | TA home shown; refresh cookie set; `/me` returns TA role, location, server time | US-02-01, US-02-06, AUTH-01, SPA-02 |
+| TC-02-02 | Personal Gmail is rejected | E2E | Personal Gmail account | 1) Sign in with the Gmail account | Clear rejection message; no `users` row; attempt logged | US-02-01, AUTH-01, AUTH-07, UAT-02 |
+| TC-02-03 | ID token domain checks | Unit | Mocked OIDC responses | 1) Token without `hd` 2) Token with other `hd` 3) Bad state or nonce 4) Valid company token | 1–3 rejected; 4 accepted | US-02-01, AUTH-01, SPA-02 |
+| TC-02-04 | First sign-in waits for access, then gets TA home | E2E | New company-domain user; Admin user | 1) New user signs in 2) Call `GET /visits` 3) Admin assigns TA + location 4) User signs in again | 1) "waiting for access" page; `users` row with no role 2) 403 4) TA home | US-02-02, US-02-03, AUTH-02, AUTH-03, UAT-01 |
+| TC-02-05 | Admin role and location assignment rules | API | Admin session within 15 min | 1) PATCH user with role TA and a location 2) PATCH with an unknown role 3) PATCH with no location | 1) 200; `admin_audit_log` row with before/after 2) 422 3) 422 | US-02-03, AUTH-03, ADM-01, ADM-06 |
+| TC-02-06 | Non-Admin cannot manage users | API | TA, Security, Interviewer sessions | 1) Each calls `GET` and `PATCH /admin/users` | 403 problem details for each; attempts logged | US-02-03, US-02-07, AUTH-07 |
+| TC-02-07 | Deactivated user loses access | API | Active Security user with a session | 1) Admin deactivates user 2) User calls `POST /auth/refresh` 3) User signs in with Google again | 2) 401 and cookie cleared 3) access refused with message | US-02-03, US-02-04, AUTH-03 |
+| TC-02-08 | Access token expiry and refresh rotation | Integration | Signed-in user; fake clock | 1) Advance 15 min 2) Call API 3) Call `/auth/refresh` 4) Replay the old refresh token | 2) 401 3) new access and refresh tokens 4) 401 and session ended | US-02-04, AUTH-04, SPA-03 |
+| TC-02-09 | Cookie attributes and CSRF | API | Signed-in user | 1) Inspect refresh cookie 2) Read it from page JavaScript 3) Send POST without CSRF token | 1) httpOnly, Secure, SameSite=Strict 2) not readable 3) rejected | US-02-04, AUTH-04, SPA-03 |
+| TC-02-10 | Sign out ends the session | E2E | Signed-in TA | 1) Click sign out 2) Replay old refresh cookie | 1) sign-in page shown, cookie cleared 2) 401 | US-02-05, AUTH-04 |
+| TC-02-11 | Permission matrix is enforced | API | One session per role (TA, Interviewer, Security, Admin) | 1) For each §11 endpoint, call it with every role | Only roles in §11 / §3 matrix succeed; e.g. Security `POST /slots/:id/extend` 403, TA `POST /visits/:id/verify` 403, Admin `POST /visits` 403 | US-02-07, AUTH-07, SPA-01 |
+| TC-02-12 | Endpoint without a role rule is denied | Unit | Test controller with no role decorator | 1) Call it with each role | 403 for all (deny by default) | US-02-07, SPA-01 |
+| TC-02-13 | UI route guard | E2E | Interviewer session | 1) Navigate to an Admin settings route 2) Navigate to the security console route | "No access" page both times; no data requests succeed | US-02-07, AUTH-07 |
+| TC-02-14 | Out-of-location access is blocked | API | Two locations A and B; Security user at A; visit at B | 1) `GET /visits?date=` 2) `POST` arrive on the B visit | 1) only A visits returned 2) 403, attempt logged | US-02-08, AUTH-07, SPA-01 |
+| TC-02-15 | Ownership scoping for TA and Interviewer | API | TA1 owns visit V; TA2; Interviewer not on slot S | 1) TA2 `PATCH /visits/V` 2) Interviewer `GET /slots/S/feedback` | Both 403 | US-02-08, AUTH-07 |
+| TC-02-16 | Inactivity sign-out per role | E2E | Default settings; fake clock; TA and Security sessions | 1) Idle TA 30 min 2) Idle Security 11 h 59 min then 12 h 3) Return after closing the browser past idle | 1) TA signed out 2) Security still signed in, then signed out 3) refresh refused, sign-in required | US-02-09, AUTH-05 |
+| TC-02-17 | Inactivity settings ranges | API | Admin session within 15 min | 1) Set security desk to 13 h 2) Set other roles to 4 min 3) Set other roles to 10 min | 1) 422 2) 422 3) saved; TA signed out after 10 min idle | US-02-09, AUTH-05, §7 |
+| TC-02-18 | Security desk lock hides photos | E2E | Security console with visits showing photos | 1) Leave desk idle for the lock period 2) Inspect DOM 3) Trigger an expiry alert 4) Unlock | Lock screen shown; no photo images in DOM; alert sound plays; console restored on unlock | US-02-10, SPA-14, NTF-04 |
+| TC-02-19 | Admin change needs recent sign-in | API | Admin signed in 20 min ago | 1) Save a cabin change 2) Re-sign in 3) Save again | 1) refused with re-authentication problem detail 3) saved | US-02-11, AUTH-06 |
+| TC-02-20 | Auth endpoints are rate-limited | API | Rate limit configured | 1) Call `/auth/refresh` above the limit 2) Wait for the window 3) Call again | 1) 429 problem details; event logged 3) accepted | US-02-12, SPA-11 |
