@@ -13,3 +13,313 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  TA
+  SECURITY
+  INTERVIEWER
+}
+
+enum VisitStatus {
+  SCHEDULED
+  ARRIVED
+  CHECKED_IN
+  IN_INTERVIEW
+  OVERTIME
+  CHECKED_OUT
+  DENIED
+  NO_SHOW
+  CANCELLED
+}
+
+enum SlotStatus {
+  SCHEDULED
+  IN_INTERVIEW
+  OVERTIME
+  COMPLETED
+  CANCELLED
+}
+
+enum MatchResult {
+  MATCH
+  NO_MATCH
+}
+
+enum Recommendation {
+  STRONG_YES
+  YES
+  MAYBE
+  NO
+  STRONG_NO
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+model User {
+  id        String  @id @default(cuid())
+  email     String  @unique
+  name      String
+  picture   String?
+  googleId  String? @unique
+  role      Role?
+  locationId String?
+  active    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  location         Location?       @relation(fields: [locationId], references: [id])
+  ownedVisits      Visit[]         @relation("TaOwner")
+  interviewerSlots InterviewSlot[] @relation("Interviewer")
+  feedbacks        Feedback[]
+  notifications    Notification[]
+  auditLogs        AdminAuditLog[] @relation("AuditActor")
+
+  @@map("users")
+}
+
+model Location {
+  id                 String @id @default(cuid())
+  name               String
+  timezone           String @default("Asia/Kolkata")
+  checkInWindowMins  Int    @default(30)
+  graceMinutes       Int    @default(15)
+  warningMinutes     Int    @default(10)
+  defaultSlotMins    Int    @default(60)
+  eodTime            String @default("21:00") // HH:MM in location timezone
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users  User[]
+  rooms  Room[]
+  visits Visit[]
+
+  @@map("locations")
+}
+
+model Room {
+  id         String  @id @default(cuid())
+  locationId String
+  name       String
+  capacity   Int     @default(1)
+  active     Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  location Location       @relation(fields: [locationId], references: [id])
+  // exclusion constraint enforced via GET /rooms/availability API check; raw GIST migration in future
+  slots    InterviewSlot[]
+
+  @@map("rooms")
+}
+
+model Candidate {
+  id       String  @id @default(cuid())
+  name     String
+  email    String
+  phone    String
+  idLast4  String?
+  photoKey String? // MinIO object key for reference photo
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  visits Visit[]
+
+  @@unique([email, phone])
+  @@map("candidates")
+}
+
+model Visit {
+  id          String      @id @default(cuid())
+  candidateId String
+  locationId  String
+  taOwnerId   String
+  status      VisitStatus @default(SCHEDULED)
+  visitDate   DateTime    @db.Date
+  position    String?
+
+  inviteToken  String    @unique @default(cuid())
+  inviteSentAt DateTime?
+
+  arrivedAt    DateTime?
+  checkedInAt  DateTime?
+  checkedOutAt DateTime?
+
+  badgeHandedAt    DateTime?
+  badgeReturnedAt  DateTime?
+  gatePhotoKey     String?
+  verificationMatch MatchResult?
+
+  cancelledAt   DateTime?
+  cancelReason  String?
+  checkoutEarly  Boolean   @default(false)
+  checkoutReason String?
+  noShowAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  candidate  Candidate      @relation(fields: [candidateId], references: [id])
+  location   Location       @relation(fields: [locationId], references: [id])
+  taOwner    User           @relation("TaOwner", fields: [taOwnerId], references: [id])
+  slots      InterviewSlot[]
+  gatePhotos GatePhoto[]
+  events     VisitEvent[]
+
+  @@index([candidateId, visitDate])
+  @@index([taOwnerId])
+  @@index([locationId, status])
+  @@map("visits")
+}
+
+model InterviewSlot {
+  id            String     @id @default(cuid())
+  visitId       String
+  roomId        String
+  interviewerId String
+  slotNumber    Int
+  status        SlotStatus @default(SCHEDULED)
+  scheduledStart DateTime
+  scheduledEnd   DateTime
+  actualStartAt  DateTime?
+  actualEndAt    DateTime?
+  // incremented on each extension; stale BullMQ jobs compare version and discard if mismatched
+  version       Int        @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  visit       Visit       @relation(fields: [visitId], references: [id])
+  room        Room        @relation(fields: [roomId], references: [id])
+  interviewer User        @relation("Interviewer", fields: [interviewerId], references: [id])
+  extensions  Extension[]
+  feedbacks   Feedback[]
+
+  @@index([visitId])
+  @@index([roomId, scheduledStart, scheduledEnd])
+  @@index([interviewerId])
+  @@map("interview_slots")
+}
+
+model Extension {
+  id           String   @id @default(cuid())
+  slotId       String
+  extendedById String   // user id of the TA who requested the extension
+  reason       String?
+  newEndAt     DateTime
+
+  createdAt DateTime @default(now())
+
+  slot InterviewSlot @relation(fields: [slotId], references: [id])
+
+  @@map("extensions")
+}
+
+model GatePhoto {
+  id       String   @id @default(cuid())
+  visitId  String
+  photoKey String   // MinIO object key
+  takenAt  DateTime @default(now())
+
+  visit Visit @relation(fields: [visitId], references: [id])
+
+  @@map("gate_photos")
+}
+
+// Append-only audit trail — rows are never updated or deleted (BR-10).
+model VisitEvent {
+  id           String      @id @default(cuid())
+  visitId      String
+  actorId      String?
+  actorRole    Role?
+  event        String      // e.g. "visit.created", "visit.arrived"
+  statusBefore VisitStatus?
+  statusAfter  VisitStatus?
+  metadata     Json?
+  occurredAt   DateTime    @default(now())
+
+  visit Visit @relation(fields: [visitId], references: [id])
+
+  @@index([visitId])
+  @@map("visit_events")
+}
+
+model Notification {
+  id       String   @id @default(cuid())
+  userId   String
+  type     String
+  title    String
+  body     String?
+  metadata Json?
+  readAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model Feedback {
+  id             String         @id @default(cuid())
+  slotId         String
+  interviewerId  String
+  templateId     String?
+  recommendation Recommendation
+  rating         Int?
+  criteria       Json           // { criterionKey: { score: number, comment?: string } }
+  notes          String?
+  submittedAt    DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  slot        InterviewSlot    @relation(fields: [slotId], references: [id])
+  interviewer User             @relation(fields: [interviewerId], references: [id])
+  template    FeedbackTemplate? @relation(fields: [templateId], references: [id])
+
+  @@unique([slotId, interviewerId])
+  @@map("feedback")
+}
+
+model FeedbackTemplate {
+  id        String  @id @default(cuid())
+  name      String
+  // [{ key, label, scale, description? }]
+  criteria  Json
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  feedbacks Feedback[]
+
+  @@map("feedback_templates")
+}
+
+model AdminAuditLog {
+  id       String @id @default(cuid())
+  actorId  String
+  entity   String // e.g. "User", "Room", "Location"
+  entityId String
+  action   String // e.g. "CREATE", "UPDATE", "DEACTIVATE"
+  before   Json?
+  after    Json?
+
+  occurredAt DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+  @@map("admin_audit_log")
+}

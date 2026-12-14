@@ -1,26 +1,70 @@
 import { createPrismaClient, pingDatabase } from '@ivms/db';
 import { QUEUE_NAMES } from '@ivms/shared';
-import { Worker } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { loadEnv } from './env';
 import { createHealthServer } from './health-server';
 import { createLogger } from './logger';
+import { createMailer } from './mailer/mailer';
+import { createDataRetentionProcessor } from './processors/data-retention.processor';
+import { createEodSweepProcessor } from './processors/eod-sweep.processor';
+import { createFeedbackReminderProcessor } from './processors/feedback-reminder.processor';
+import { createSlotExpireProcessor } from './processors/slot-expire.processor';
+import { createSlotSweeperProcessor } from './processors/slot-sweeper.processor';
+import { createSlotWarnProcessor } from './processors/slot-warn.processor';
 import { createSystemProcessor } from './processors/system.processor';
+import { createVisitCancelEmailProcessor } from './processors/visit-cancel-email.processor';
+import { createVisitNoShowProcessor } from './processors/visit-no-show.processor';
 
 async function main(): Promise<void> {
   const env = loadEnv();
   const logger = createLogger(env);
   const prisma = createPrismaClient();
+  const mailer = createMailer(env);
 
   // BullMQ workers need maxRetriesPerRequest: null so blocking commands are never aborted.
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
-  const workers = [new Worker(QUEUE_NAMES.SYSTEM, createSystemProcessor(logger), { connection })];
+  const workers = [
+    new Worker(QUEUE_NAMES.SYSTEM, createSystemProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.VISIT_NO_SHOW, createVisitNoShowProcessor(logger), { connection }),
+    new Worker(
+      QUEUE_NAMES.VISIT_CANCEL_EMAIL,
+      createVisitCancelEmailProcessor(logger, mailer, env.MAIL_FROM),
+      { connection },
+    ),
+    new Worker(QUEUE_NAMES.SLOT_WARN, createSlotWarnProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.SLOT_EXPIRE, createSlotExpireProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.SLOT_SWEEPER, createSlotSweeperProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.EOD_SWEEP, createEodSweepProcessor(logger), { connection }),
+    new Worker(
+      QUEUE_NAMES.FEEDBACK_REMINDER,
+      createFeedbackReminderProcessor(logger, mailer, env.MAIL_FROM),
+      { connection },
+    ),
+    new Worker(QUEUE_NAMES.DATA_RETENTION, createDataRetentionProcessor(logger), { connection }),
+  ];
+
   for (const worker of workers) {
     worker.on('failed', (job, error) =>
       logger.error({ queue: worker.name, jobId: job?.id, err: error }, 'job failed'),
     );
   }
+
+  // Register repeatable jobs
+  const sweeperQueue = new Queue(QUEUE_NAMES.SLOT_SWEEPER, { connection });
+  await sweeperQueue.upsertJobScheduler(
+    'slot-sweeper-60s',
+    { every: 60_000 },
+    { name: 'slot-sweeper', data: { runAt: new Date().toISOString() } },
+  );
+
+  const retentionQueue = new Queue(QUEUE_NAMES.DATA_RETENTION, { connection });
+  await retentionQueue.upsertJobScheduler(
+    'data-retention-monthly',
+    { pattern: '0 2 1 * *' },
+    { name: 'data-retention', data: { runAt: new Date().toISOString(), retentionYears: 3 } },
+  );
 
   const healthServer = createHealthServer({
     database: () => pingDatabase(prisma),
@@ -33,7 +77,9 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'shutting down');
     healthServer.close();
-    await Promise.all(workers.map((worker) => worker.close()));
+    await Promise.all(workers.map((w) => w.close()));
+    await sweeperQueue.close();
+    await retentionQueue.close();
     await connection.quit();
     await prisma.$disconnect();
     process.exit(0);

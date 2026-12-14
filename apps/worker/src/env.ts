@@ -8,6 +8,10 @@ const envSchema = z.object({
   WORKER_HEALTH_PORT: z.coerce.number().int().positive().default(3001),
   DATABASE_URL: z.url(),
   REDIS_URL: z.url(),
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().default(1025),
+  SMTP_SECURE: z.coerce.boolean().default(false),
+  MAIL_FROM: z.string().default('IVMS <no-reply@ivms.local>'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,12 +1,42 @@
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
-import { SystemStatusPage } from '@/features/system/SystemStatusPage';
 import { AppLayout } from './layout';
+import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
+import { LoginPage } from '@/pages/LoginPage';
+import { WaitingForAccessPage } from '@/pages/WaitingForAccessPage';
+import { UnauthorizedPage } from '@/pages/UnauthorizedPage';
+import { AuthCallbackPage } from '@/pages/auth/AuthCallbackPage';
+import { SecurityDashboardPage } from '@/pages/security/SecurityDashboardPage';
+import { TaDashboardPage } from '@/pages/ta/TaDashboardPage';
+import { InterviewerPortalPage } from '@/pages/interviewer/InterviewerPortalPage';
+import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
+import { SystemStatusPage } from '@/features/system/SystemStatusPage';
 
-/** Role-gated feature routes are added per module (TA, Security, Interviewer, Admin). */
 export const routes: RouteObject[] = [
+  { path: '/login', element: <LoginPage /> },
+  { path: '/waiting', element: <WaitingForAccessPage /> },
+  { path: '/unauthorized', element: <UnauthorizedPage /> },
+  { path: '/auth/callback', element: <AuthCallbackPage /> },
   {
     element: <AppLayout />,
-    children: [{ index: true, element: <SystemStatusPage /> }],
+    children: [
+      { index: true, element: <SystemStatusPage /> },
+      {
+        element: <ProtectedRoute allowedRoles={['SECURITY']} />,
+        children: [{ path: 'security', element: <SecurityDashboardPage /> }],
+      },
+      {
+        element: <ProtectedRoute allowedRoles={['TA']} />,
+        children: [{ path: 'ta', element: <TaDashboardPage /> }],
+      },
+      {
+        element: <ProtectedRoute allowedRoles={['INTERVIEWER']} />,
+        children: [{ path: 'interviewer', element: <InterviewerPortalPage /> }],
+      },
+      {
+        element: <ProtectedRoute allowedRoles={['ADMIN']} />,
+        children: [{ path: 'admin', element: <AdminDashboardPage /> }],
+      },
+    ],
   },
 ];
 

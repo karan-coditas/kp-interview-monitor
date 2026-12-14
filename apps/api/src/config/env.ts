@@ -17,6 +17,21 @@ const envSchema = z.object({
     ),
   DATABASE_URL: z.url(),
   REDIS_URL: z.url(),
+  GOOGLE_CLIENT_ID: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  GOOGLE_HD: z.string().default('coditas.com'),
+  JWT_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().default(900),
+  JWT_REFRESH_TTL_SECONDS: z.coerce.number().default(86400),
+  S3_ENDPOINT: z.string().default('http://localhost:9002'),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().default('ivms-photos'),
+  S3_ACCESS_KEY: z.string().default('minioadmin'),
+  S3_SECRET_KEY: z.string().default('minioadmin'),
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().default(1025),
+  MAIL_FROM: z.string().default('IVMS <no-reply@ivms.local>'),
 });
 
 export type Env = z.infer<typeof envSchema>;
