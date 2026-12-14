@@ -17,6 +17,7 @@ import { SlotsController } from './slots.controller';
     BullModule.registerQueue(
       { name: QUEUE_NAMES.SLOT_WARN },
       { name: QUEUE_NAMES.SLOT_EXPIRE },
+      { name: QUEUE_NAMES.FEEDBACK_REMINDER },
     ),
   ],
   controllers: [SlotsController],

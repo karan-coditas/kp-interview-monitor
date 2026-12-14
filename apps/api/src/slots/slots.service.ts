@@ -41,6 +41,7 @@ export class SlotsService {
     private notifications: NotificationsService,
     @InjectQueue(QUEUE_NAMES.SLOT_WARN) private warnQueue: Queue,
     @InjectQueue(QUEUE_NAMES.SLOT_EXPIRE) private expireQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.FEEDBACK_REMINDER) private feedbackReminderQueue: Queue,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -312,6 +313,7 @@ export class SlotsService {
           },
         },
         room: { select: { name: true } },
+        interviewer: { select: { id: true, name: true, email: true } },
       },
     });
 
@@ -369,6 +371,26 @@ export class SlotsService {
         statusBefore: visitFrom,
         metadata: { slotId, lastRound: true },
       });
+    }
+
+    // FBK-04 — Enqueue feedback reminder emails (4h + 24h) for the interviewer
+    if (slot.interviewer) {
+      const { id: interviewerId, name: interviewerName, email: interviewerEmail } = slot.interviewer;
+      const candidateName = slot.visit.candidate.name;
+      const fourHours = 4 * 60 * 60_000;
+      const twentyFourHours = 24 * 60 * 60_000;
+      await Promise.allSettled([
+        this.feedbackReminderQueue.add(
+          'feedback-reminder',
+          { slotId, interviewerEmail, interviewerName, candidateName, reminderNumber: 1 },
+          { jobId: `feedback-remind:${slotId}:${interviewerId}:1`, delay: fourHours },
+        ),
+        this.feedbackReminderQueue.add(
+          'feedback-reminder',
+          { slotId, interviewerEmail, interviewerName, candidateName, reminderNumber: 2 },
+          { jobId: `feedback-remind:${slotId}:${interviewerId}:2`, delay: twentyFourHours },
+        ),
+      ]);
     }
 
     // Emit queue updated so Security board refreshes
