@@ -6,6 +6,7 @@ import { loadEnv } from './env';
 import { createHealthServer } from './health-server';
 import { createLogger } from './logger';
 import { createMailer } from './mailer/mailer';
+import { createSocketEmitter } from './socket-emitter';
 import { createDataRetentionProcessor } from './processors/data-retention.processor';
 import { createEodSweepProcessor } from './processors/eod-sweep.processor';
 import { createFeedbackReminderProcessor } from './processors/feedback-reminder.processor';
@@ -26,6 +27,10 @@ async function main(): Promise<void> {
   // BullMQ workers need maxRetriesPerRequest: null so blocking commands are never aborted.
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
+  // Separate publisher Redis client for socket event forwarding (must not be in subscribe mode).
+  const pubRedis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const socketEmitter = createSocketEmitter(pubRedis);
+
   const workers = [
     new Worker(QUEUE_NAMES.SYSTEM, createSystemProcessor(logger), { connection }),
     new Worker(QUEUE_NAMES.VISIT_INVITE_EMAIL, createVisitInviteEmailProcessor(logger, mailer, env.MAIL_FROM), { connection }),
@@ -35,9 +40,9 @@ async function main(): Promise<void> {
       createVisitCancelEmailProcessor(logger, mailer, env.MAIL_FROM),
       { connection },
     ),
-    new Worker(QUEUE_NAMES.SLOT_WARN, createSlotWarnProcessor(logger), { connection }),
-    new Worker(QUEUE_NAMES.SLOT_EXPIRE, createSlotExpireProcessor(logger), { connection }),
-    new Worker(QUEUE_NAMES.SLOT_SWEEPER, createSlotSweeperProcessor(logger), { connection }),
+    new Worker(QUEUE_NAMES.SLOT_WARN, createSlotWarnProcessor(logger, prisma, socketEmitter), { connection }),
+    new Worker(QUEUE_NAMES.SLOT_EXPIRE, createSlotExpireProcessor(logger, prisma, socketEmitter), { connection }),
+    new Worker(QUEUE_NAMES.SLOT_SWEEPER, createSlotSweeperProcessor(logger, prisma, socketEmitter), { connection }),
     new Worker(QUEUE_NAMES.EOD_SWEEP, createEodSweepProcessor(logger), { connection }),
     new Worker(
       QUEUE_NAMES.FEEDBACK_REMINDER,
@@ -83,6 +88,7 @@ async function main(): Promise<void> {
     await sweeperQueue.close();
     await retentionQueue.close();
     await connection.quit();
+    pubRedis.disconnect();
     await prisma.$disconnect();
     process.exit(0);
   };

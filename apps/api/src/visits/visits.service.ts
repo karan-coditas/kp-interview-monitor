@@ -7,10 +7,11 @@ import {
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { z } from 'zod';
-import { QUEUE_NAMES } from '@ivms/shared';
+import { QUEUE_NAMES, SOCKET_EVENTS, NOTIFICATION_TYPES, socketRoom } from '@ivms/shared';
 import type { Role } from '@ivms/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { EventsService } from '../gateway/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { VisitEventsService } from './visit-events.service';
 import { VisitTransitionService, type TransitionActor } from './visit-transition.service';
 
@@ -43,6 +44,19 @@ export interface CancelVisitDto {
   reason: string;
 }
 
+export interface ArriveDto {
+  gatePhotoKey: string;
+  overrideReason?: string;
+}
+
+export interface VerifyDto {
+  action: 'approve' | 'deny';
+  matchResult: 'MATCH' | 'NO_MATCH';
+  privacyConfirmed?: boolean;
+  badgeHandedOver?: boolean;
+  denyReason?: string;
+}
+
 export interface AvailabilityQuery {
   roomId: string;
   start: Date;
@@ -70,6 +84,8 @@ export class VisitsService {
     private prisma: PrismaService,
     private events: VisitEventsService,
     private transition: VisitTransitionService,
+    private eventsGateway: EventsService,
+    private notifications: NotificationsService,
     @InjectQueue(QUEUE_NAMES.VISIT_INVITE_EMAIL) private inviteQueue: Queue,
     @InjectQueue(QUEUE_NAMES.VISIT_NO_SHOW) private noShowQueue: Queue,
     @InjectQueue(QUEUE_NAMES.VISIT_CANCEL_EMAIL) private cancelEmailQueue: Queue,
@@ -210,6 +226,10 @@ export class VisitsService {
       actorRole: actor.role,
       statusAfter: 'SCHEDULED',
     });
+
+    // Emit socket event to security and admin so the queue board updates (US-09-02)
+    this.eventsGateway.emitToSecurity(dto.locationId, SOCKET_EVENTS.VISIT_CREATED, { visitId: visit.id });
+    this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_CREATED, { visitId: visit.id });
 
     // VIS-08: enqueue invite email
     await this.inviteQueue.add('send-invite', {
@@ -412,6 +432,10 @@ export class VisitsService {
       metadata: { fields: Object.keys(updateData) },
     });
 
+    // Emit update to security board and admin
+    this.eventsGateway.emitToSecurity(updated.locationId, SOCKET_EVENTS.VISIT_UPDATED, { visitId: id });
+    this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_UPDATED, { visitId: id });
+
     if (resend) {
       // Re-enqueue invite email with new token
       await this.inviteQueue.add('send-invite', {
@@ -489,6 +513,10 @@ export class VisitsService {
       cancelReason: dto.reason,
     });
 
+    // Emit update to security board and admin
+    this.eventsGateway.emitToSecurity(visit.locationId, SOCKET_EVENTS.VISIT_UPDATED, { visitId: id, status: 'CANCELLED' });
+    this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_UPDATED, { visitId: id, status: 'CANCELLED' });
+
     return { success: true };
   }
 
@@ -501,5 +529,177 @@ export class VisitsService {
       where: { active: true, ...(locationId ? { locationId } : {}) },
       orderBy: { name: 'asc' },
     });
+  }
+
+  // =========================================================================
+  // SEC-04/05 — Arrive (Phase 7: Security Gate)
+  // =========================================================================
+
+  async arrive(id: string, dto: ArriveDto, actor: Actor) {
+    if (!dto.gatePhotoKey?.trim()) {
+      throw new BadRequestException('gatePhotoKey is required (upload the photo first)');
+    }
+
+    const visit = await this.prisma.visit.findUnique({
+      where: { id },
+      include: {
+        location: { select: { checkInWindowMins: true } },
+        slots: { where: { status: 'SCHEDULED' }, orderBy: { slotNumber: 'asc' }, take: 1 },
+        taOwner: { select: { id: true } },
+      },
+    });
+    if (!visit) throw new NotFoundException(`Visit ${id} not found`);
+
+    // Location scoping: security may only act on visits at their own location (US-06-10)
+    if (actor.locationId && visit.locationId !== actor.locationId) {
+      throw new ForbiddenException('Visit belongs to a different location');
+    }
+
+    // SEC-04: check-in window enforcement
+    const firstSlot = visit.slots[0];
+    if (firstSlot) {
+      const windowMs = (visit.location.checkInWindowMins ?? 30) * 60 * 1000;
+      const earliestAllowed = firstSlot.scheduledStart.getTime() - windowMs;
+      if (Date.now() < earliestAllowed && !dto.overrideReason?.trim()) {
+        throw new BadRequestException(
+          `Candidate arrived too early. Provide overrideReason to proceed.`,
+        );
+      }
+    }
+
+    // Transition SCHEDULED → ARRIVED
+    await this.transition.transition({
+      visitId: id,
+      to: 'ARRIVED',
+      actor,
+      event: 'visit.arrived',
+      metadata: {
+        gatePhotoKey: dto.gatePhotoKey,
+        ...(dto.overrideReason ? { overrideReason: dto.overrideReason } : {}),
+      },
+    });
+
+    // Persist gate photo record and arrivedAt timestamp
+    await this.prisma.$transaction([
+      this.prisma.gatePhoto.create({
+        data: { visitId: id, photoKey: dto.gatePhotoKey },
+      }),
+      this.prisma.visit.update({
+        where: { id },
+        data: {
+          arrivedAt: new Date(),
+          gatePhotoKey: dto.gatePhotoKey,
+        },
+      }),
+    ]);
+
+    // US-09-02 / US-06-09: notify TA owner in real time
+    this.eventsGateway.emitToUser(visit.taOwner.id, SOCKET_EVENTS.VISIT_ARRIVED, {
+      visitId: id,
+      candidateName: (await this.prisma.visit.findUnique({
+        where: { id },
+        select: { candidate: { select: { name: true } } },
+      }))?.candidate.name,
+    });
+    this.eventsGateway.emitToSecurity(visit.locationId, SOCKET_EVENTS.QUEUE_UPDATED, { visitId: id });
+    this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_UPDATED, { visitId: id });
+
+    // Stored notification for TA owner (survives offline — US-09-07)
+    await this.notifications.create({
+      userId: visit.taOwner.id,
+      type: NOTIFICATION_TYPES.VISIT_ARRIVED,
+      title: 'Candidate arrived',
+      body: `Candidate arrived at the gate for visit ${id}`,
+      metadata: { visitId: id },
+    });
+
+    return { success: true };
+  }
+
+  // =========================================================================
+  // SEC-06/07/08 — Verify (approve or deny entry) (Phase 7: Security Gate)
+  // =========================================================================
+
+  async verify(id: string, dto: VerifyDto, actor: Actor) {
+    const visit = await this.prisma.visit.findUnique({
+      where: { id },
+      include: {
+        taOwner: { select: { id: true } },
+        candidate: { select: { name: true } },
+      },
+    });
+    if (!visit) throw new NotFoundException(`Visit ${id} not found`);
+
+    // Location scoping
+    if (actor.locationId && visit.locationId !== actor.locationId) {
+      throw new ForbiddenException('Visit belongs to a different location');
+    }
+
+    if (dto.action === 'approve') {
+      if (!dto.privacyConfirmed) {
+        throw new BadRequestException('privacyConfirmed is required to approve entry');
+      }
+
+      await this.transition.transition({
+        visitId: id,
+        to: 'CHECKED_IN',
+        actor,
+        event: 'visit.verified',
+        metadata: {
+          matchResult: dto.matchResult,
+          privacyConfirmed: dto.privacyConfirmed,
+          badgeHandedOver: dto.badgeHandedOver ?? false,
+        },
+      });
+
+      await this.prisma.visit.update({
+        where: { id },
+        data: {
+          checkedInAt: new Date(),
+          verificationMatch: dto.matchResult as 'MATCH' | 'NO_MATCH',
+          ...(dto.badgeHandedOver ? { badgeHandedAt: new Date() } : {}),
+        },
+      });
+
+      this.eventsGateway.emitToSecurity(visit.locationId, SOCKET_EVENTS.QUEUE_UPDATED, { visitId: id });
+      this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_UPDATED, { visitId: id });
+    } else {
+      // deny
+      if (!dto.denyReason?.trim()) {
+        throw new BadRequestException('denyReason is required to deny entry');
+      }
+
+      await this.transition.transition({
+        visitId: id,
+        to: 'DENIED',
+        actor,
+        event: 'visit.denied',
+        metadata: {
+          matchResult: dto.matchResult,
+          denyReason: dto.denyReason,
+        },
+        reason: dto.denyReason,
+      });
+
+      // US-06-09: notify TA owner of denial in real time
+      const eventPayload = { visitId: id, denyReason: dto.denyReason };
+      this.eventsGateway.emitToUser(visit.taOwner.id, SOCKET_EVENTS.VISIT_UPDATED, {
+        ...eventPayload,
+        status: 'DENIED',
+      });
+      this.eventsGateway.emitToAdmin(SOCKET_EVENTS.VISIT_UPDATED, { visitId: id, status: 'DENIED' });
+      this.eventsGateway.emitToSecurity(visit.locationId, SOCKET_EVENTS.QUEUE_UPDATED, { visitId: id });
+
+      // Stored notification for TA owner
+      await this.notifications.create({
+        userId: visit.taOwner.id,
+        type: NOTIFICATION_TYPES.VISIT_DENIED,
+        title: 'Entry denied',
+        body: `Entry denied for ${visit.candidate.name}: ${dto.denyReason}`,
+        metadata: { visitId: id, denyReason: dto.denyReason },
+      });
+    }
+
+    return { success: true, action: dto.action };
   }
 }

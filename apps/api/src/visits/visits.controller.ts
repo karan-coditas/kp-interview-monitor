@@ -8,6 +8,7 @@ import {
   Query,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import type { User } from '@ivms/db';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -38,6 +39,19 @@ const updateVisitSchema = z.object({
 
 const cancelSchema = z.object({
   reason: z.string().min(1),
+});
+
+const arriveSchema = z.object({
+  gatePhotoKey: z.string().min(1),
+  overrideReason: z.string().min(1).optional(),
+});
+
+const verifySchema = z.object({
+  action: z.enum(['approve', 'deny']),
+  matchResult: z.enum(['MATCH', 'NO_MATCH']),
+  privacyConfirmed: z.boolean().optional(),
+  badgeHandedOver: z.boolean().optional(),
+  denyReason: z.string().min(1).optional(),
 });
 
 @Controller('visits')
@@ -81,16 +95,18 @@ export class VisitsController {
     );
   }
 
-  // GET /visits/lookup?qr= must be BEFORE /:id to avoid route collision
+  // GET /visits/lookup?qr= — rate-limited to 20/min (US-06-10, US-01-09)
+  // must be BEFORE /:id to avoid route collision
   @Get('lookup')
   @Roles('SECURITY')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async lookup(@Query('qr') qr: string) {
     if (!qr?.trim()) throw new UnprocessableEntityException('qr query param is required');
     return this.visits.findByToken(qr.trim());
   }
 
   @Get()
-  @Roles('TA', 'ADMIN')
+  @Roles('TA', 'ADMIN', 'SECURITY')
   async list(
     @CurrentUser() user: User,
     @Query('date') date?: string,
@@ -145,5 +161,45 @@ export class VisitsController {
       throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
     }
     return this.visits.cancel(id, parsed.data, { id: user.id, role: user.role! });
+  }
+
+  // =========================================================================
+  // SEC-04/05 — Mark arrived (Phase 7: Security Gate) — US-06-04 / US-06-05
+  // Rate-limited to 30/min (US-06-10)
+  // =========================================================================
+
+  @Post(':id/arrive')
+  @Roles('SECURITY')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async arrive(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: User) {
+    const parsed = arriveSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
+    }
+    return this.visits.arrive(id, parsed.data, {
+      id: user.id,
+      role: user.role!,
+      locationId: user.locationId,
+    });
+  }
+
+  // =========================================================================
+  // SEC-06/07/08 — Verify (approve or deny entry) — US-06-07 / US-06-08
+  // Rate-limited to 30/min
+  // =========================================================================
+
+  @Post(':id/verify')
+  @Roles('SECURITY')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async verify(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: User) {
+    const parsed = verifySchema.safeParse(body);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
+    }
+    return this.visits.verify(id, parsed.data, {
+      id: user.id,
+      role: user.role!,
+      locationId: user.locationId,
+    });
   }
 }

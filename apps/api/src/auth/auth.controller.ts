@@ -9,6 +9,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '@nestjs/passport';
 import type { Request, Response } from 'express';
 import type { User } from '@ivms/db';
@@ -31,9 +32,11 @@ export class AuthController {
     // Passport redirects to Google; this handler is never reached.
   }
 
+  // Rate-limited: 10 auth callbacks per minute per IP (US-01-09).
   @Get('google/callback')
   @Public()
   @UseGuards(AuthGuard('google'))
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   googleCallback(@Req() req: Request & { user: User }, @Res() res: Response) {
     const accessToken = this.authService.signAccessToken(req.user);
     const refreshToken = this.authService.signRefreshToken(req.user);
@@ -51,9 +54,11 @@ export class AuthController {
     return res.redirect(`${webUrl}/auth/callback?token=${accessToken}`);
   }
 
+  // Rate-limited: 20 token refreshes per minute per IP.
   @Post('refresh')
   @UseGuards(AuthGuard('jwt-refresh'))
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   refresh(
     @Req() req: Request & { user: User },
     @Res({ passthrough: true }) res: Response,
