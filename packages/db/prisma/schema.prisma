@@ -1,0 +1,15 @@
+// IVMS database schema (BRD §10).
+// Business tables are added story by story; each change ships with a migration
+// (`pnpm db:migrate`). The `btree_gist` extension needed for the cabin
+// double-booking exclusion constraint is enabled by the init migration.
+
+generator client {
+  provider      = "prisma-client-js"
+  // native for local dev; musl targets for the node:22-alpine images (amd64 and arm64)
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

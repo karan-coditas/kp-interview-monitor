@@ -1,0 +1,81 @@
+id,module,title,phase,priority,status,notes
+PLAT-01,01 Platform & Deployment,Monorepo setup (pnpm + Turborepo + 4 apps/packages),1,Must,DONE,"apps/web, apps/api, apps/worker, packages/shared, packages/db all scaffolded"
+PLAT-02,01 Platform & Deployment,One-command local stack (docker compose up),1,Must,DONE,9-service compose with postgres/redis/minio/mailpit/migrate; configurable host ports
+PLAT-03,01 Platform & Deployment,CI/CD GitHub Actions pipeline,1,Must,DONE,format-check / lint / typecheck / test / build / docker image build
+PLAT-04,01 Platform & Deployment,orval API client generation from OpenAPI spec,13,Must,OPEN,orval.config.ts in apps/web; build fails on schema drift
+PLAT-05,01 Platform & Deployment,Playwright E2E test suite (happy path),13,Should,OPEN,Full flow: schedule → arrive → verify → start → checkout → feedback
+PLAT-06,01 Platform & Deployment,Testcontainers integration tests (state machine + slot engine),13,Should,OPEN,Real Postgres + Redis in test; no mocks for critical paths
+DB-01,01 Platform & Deployment,Prisma schema: all 12 tables + indexes + constraints,1,Must,OPEN,"users, locations, rooms, candidates, visits, interview_slots, extensions, gate_photos, visit_events, notifications, feedback, feedback_templates, admin_audit_log"
+DB-02,01 Platform & Deployment,Seed data (location / 5 cabins / default template / admin user),1,Must,OPEN,packages/db/prisma/seed.ts
+AUTH-01,02 Auth & Access Control,Google SSO sign-in (Passport + openid-client + hd claim restriction),2,Must,OPEN,"GET /auth/google, GET /auth/google/callback; personal Gmail rejected"
+AUTH-02,02 Auth & Access Control,First sign-in creates no-role user; waiting-for-access page,2,Must,OPEN,POST /auth/google/callback creates users row with no role; web shows waiting page
+AUTH-03,02 Auth & Access Control,Admin assigns role + location; deactivate users,2,Must,OPEN,PATCH /admin/users/:id; deactivated users refused at login
+AUTH-04,02 Auth & Access Control,JWT access token (15 min) + refresh token in httpOnly cookie,2,Must,OPEN,POST /auth/refresh rotates tokens; POST /auth/logout clears cookie
+AUTH-05,02 Auth & Access Control,Session idle timeout per role (security 12 h / others 30 min),2,Must,OPEN,Configurable via location settings; enforced server-side
+AUTH-06,02 Auth & Access Control,Role-based guards on every API endpoint + UI route,2,Must,OPEN,"JwtAuthGuard, RolesGuard; 403 logged on unauthorised access"
+AUTH-07,02 Auth & Access Control,Admin config changes require recent sign-in (15 min),2,Should,OPEN,AUTH-06 check on admin mutation endpoints
+SM-01,03 Visit Lifecycle & Audit Trail,Single VisitTransitionService for all status changes,3,Must,OPEN,Shared by modules 05-09; throws 409 on invalid transition
+SM-02,03 Visit Lifecycle & Audit Trail,Reject invalid transitions with 409 problem-details,3,Must,OPEN,Every forbidden (status, action) pair tested; ≥80% coverage
+SM-03,03 Visit Lifecycle & Audit Trail,Append-only visit_events log on every transition,3,Must,OPEN,"visit_events rows never updated or deleted (BR-10); actor, time, before/after"
+SM-04,03 Visit Lifecycle & Audit Trail,Admin visit explorer with full event timeline,12,Must,OPEN,GET /admin/events?visitId=; UI shows actor + time + before/after for each event
+CAN-01,04 Candidate Management,Create candidate (name / email / phone / ID masked / photo),4,Must,OPEN,POST /candidates; 422 on missing fields; 403 for non-TA
+CAN-02,04 Candidate Management,Upload reference photo via pre-signed MinIO URL,4,Must,OPEN,POST /uploads/presign returns 5-min signed PUT URL; photo key stored on candidate
+CAN-03,04 Candidate Management,Duplicate detection on email + phone; offer reuse,4,Must,OPEN,409 with existing candidate id if (email, phone) match; UI offers to reuse
+CAN-04,04 Candidate Management,Search candidates by name / email / phone,4,Should,OPEN,GET /candidates?search=; used in visit scheduler combobox
+CAN-05,04 Candidate Management,Edit candidate (before first check-in); every change logged,4,Should,OPEN,PATCH /candidates/:id; forbidden after first check-in
+VIS-01,05 Visit Scheduling & Invitations,Create visit with one or more rounds (cabin / interviewers / time),5,Must,OPEN,"POST /visits; rounds numbered by start time; visit_events row on create"
+VIS-02,05 Visit Scheduling & Invitations,Cabin double-booking: DB exclusion constraint + live API check,5,Must,OPEN,"EXCLUDE USING gist on interview_slots; GET /rooms/availability; 409 on clash"
+VIS-03,05 Visit Scheduling & Invitations,Interviewer overlap warning (non-blocking),5,Should,OPEN,PATCH /visits responds with warnings array if interviewer has overlapping slot
+VIS-04,05 Visit Scheduling & Invitations,Edit / reschedule visit (only while Scheduled),5,Must,OPEN,PATCH /visits/:id; re-sends invite on reschedule
+VIS-05,05 Visit Scheduling & Invitations,Cancel visit with mandatory reason; cancellation email,5,Must,OPEN,POST /visits/:id/cancel; queues cancel email job for candidate
+VIS-06,05 Visit Scheduling & Invitations,TA My Visits list (today / upcoming / past; filter by status/date/position),5,Must,OPEN,GET /visits?owner=me&date=&status=; web: MyVisitsPage with tabs
+VIS-07,05 Visit Scheduling & Invitations,No-show auto-transition after grace period,5,Must,OPEN,"Scheduled BullMQ job per visit; fires at first_slot_start + grace; TA notified"
+VIS-08,05 Visit Scheduling & Invitations,Email invite to candidate with QR code + privacy notice link,5,Must,OPEN,"QR carries opaque token only; sent on create; invalidated on reschedule (new token)"
+VIS-09,05 Visit Scheduling & Invitations,One visit per candidate per day (unique index; enforced in API),5,Must,OPEN,"Unique index on visits(candidate_id, visit_date) for non-cancelled; 409 on clash"
+GW-01,06 Socket.IO Gateway,Authenticated Socket.IO server + Redis adapter for multi-instance,6,Must,OPEN,Socket auth middleware validates JWT; @socket.io/redis-adapter
+GW-02,06 Socket.IO Gateway,Room assignment per role and location on connect,6,Must,OPEN,"loc:{id}:security, loc:{id}:ta, user:{id}, admin; refuse other rooms"
+GW-03,06 Socket.IO Gateway,Domain events routed to correct rooms within 2 seconds,6,Must,OPEN,"visit.created, visit.updated, visit.arrived, slot.warning, slot.expired, slot.extended, queue.updated, metrics.tick"
+NTF-01,06 Socket.IO Gateway,Notification centre: unread count + list (bell icon),6,Must,OPEN,GET /notifications; PATCH /notifications/:id/read; unread badge in nav
+NTF-02,06 Socket.IO Gateway,Persist notifications; show unread on next sign-in,6,Must,OPEN,notifications table; NTF rows with read_at; on sign-in load unread count
+NTF-03,06 Socket.IO Gateway,Toast alerts with sound (warning / expiry / extension),6,Must,OPEN,"Sonner + Howler; Security cannot mute overtime sound (NTF-04, BR)"
+SEC-01,07 Security Gate & Check-in,Queue board (Expected / Arrived / In interview / Overtime / Checked out),7,Must,OPEN,GET /visits?date=today&location=; Kanban columns; live countdown from server time
+SEC-02,07 Security Gate & Check-in,Search board by name or phone (up to 50 visits on drive days),7,Must,OPEN,Client-side filter over fetched board; debounced search input
+SEC-03,07 Security Gate & Check-in,QR scan to look up visit (webcam or USB scanner),7,Must,OPEN,html5-qrcode; GET /visits/lookup?qr=; clear error for invalid/wrong-date QR
+SEC-04,07 Security Gate & Check-in,Check-in window enforcement (default 30 min before first slot),7,Must,OPEN,POST /visits/:id/arrive returns 422 if too early; override flow with reason
+SEC-05,07 Security Gate & Check-in,Capture live gate photo with desk camera,7,Must,OPEN,getUserMedia; POST /uploads/presign (gate type); photo key attached to visit on arrive
+SEC-06,07 Security Gate & Check-in,Verification drawer (reference vs live photo + ID last 4),7,Must,OPEN,"Both photos loaded via pre-signed URL; match / no-match radio; ID check checkbox"
+SEC-07,07 Security Gate & Check-in,Approve entry (check-in); badge handed over recorded,7,Must,OPEN,POST /visits/:id/verify {approved:true}; moves to CheckedIn; badge_handed_at logged
+SEC-08,07 Security Gate & Check-in,Deny entry with reason; TA notified at once,7,Must,OPEN,POST /visits/:id/verify {approved:false, reason}; moves to Denied; socket to TA
+SEC-09,07 Security Gate & Check-in,TA notified in real time when candidate arrives,7,Must,OPEN,NotificationsService emits visit.arrived to user:{ta_owner_id} room
+SLT-01,08 Time-Slot Engine & Extensions,Start slot (send to cabin); set actual_start_at + schedule timers,8,Must,OPEN,"POST /slots/:id/start; two BullMQ delayed jobs: warn:{slotId}:v{n}, expire:{slotId}:v{n}"
+SLT-02,08 Time-Slot Engine & Extensions,Warning job: fires slot.warning 10 min before end,8,Must,OPEN,slot-warn.processor; emits socket + notification to Security and TA owner
+SLT-03,08 Time-Slot Engine & Extensions,Expiry job: moves slot to Overtime; pinned alert with sound,8,Must,OPEN,slot-expire.processor; respects slot.version to discard stale jobs
+SLT-04,08 Time-Slot Engine & Extensions,Sweeper job: every 60 s catch missed expiries,8,Must,OPEN,"Repeatable BullMQ job; queries interview_slots WHERE status=IN_INTERVIEW AND end_at < NOW()"
+SLT-05,08 Time-Slot Engine & Extensions,TA extend slot +15 min (optional reason); checks cabin clash,8,Must,OPEN,"POST /slots/:id/extend; increments version; cancels old jobs, schedules new ones; 409 on cabin clash"
+SLT-06,08 Time-Slot Engine & Extensions,Extension notifies Security with new end time,8,Must,OPEN,NotificationsService emits slot.extended to loc:{id}:security
+SLT-07,08 Time-Slot Engine & Extensions,Security ends slot; frees cabin; advances visit to next round or ready-for-checkout,8,Must,OPEN,POST /slots/:id/end; cancels remaining jobs; updates cabin availability
+QUE-01,09 Lobby Queue & Checkout,Highlight next candidate to send in when cabin frees up,9,Must,OPEN,"QueueService ranks Checked-in candidates by slot start; filters to free cabins; emits queue.updated"
+QUE-02,09 Lobby Queue & Checkout,Live queue on every Security screen within 2 seconds,9,Must,OPEN,queue.updated socket event invalidates TanStack Query cache on all Security screens
+QUE-03,09 Lobby Queue & Checkout,Cabin reassignment (move waiting candidate to free cabin),9,Should,OPEN,POST /slots/:id/reassign; TA owner and interviewers notified
+CHK-01,09 Lobby Queue & Checkout,Normal checkout (after last round); badge return recorded,9,Must,OPEN,POST /visits/:id/checkout; sets check_out_at; badge_returned_at logged
+CHK-02,09 Lobby Queue & Checkout,Early checkout with reason; remaining slots cancelled; cabins freed,9,Must,OPEN,POST /visits/:id/checkout {early:true, reason}; cancels pending slots
+CHK-03,09 Lobby Queue & Checkout,End-of-day flag for still-open visits (default 21:00),9,Should,OPEN,Repeatable worker job at configurable EOD time; emits notification to Security + Admin
+FBK-01,10 Interviewer Portal & Feedback,Interviewer portal: my interviews (today and upcoming),10,Must,OPEN,GET /interviewer/slots?date=; shows candidate name/photo/position/round/cabin/time
+FBK-02,10 Interviewer Portal & Feedback,Feedback form: template-driven (recommendation / rating / per-criterion),10,Must,OPEN,"POST /slots/:id/feedback; dynamic criteria from active template; one per interviewer per slot"
+FBK-03,10 Interviewer Portal & Feedback,Edit feedback within 24 h; locks after; edits logged,10,Should,OPEN,PATCH /slots/:id/feedback; forbidden after submitted_at + 24 h; write to visit_events
+FBK-04,10 Interviewer Portal & Feedback,Feedback reminder emails (4 h and 24 h after slot end),10,Should,OPEN,feedback-reminder.processor; two delayed jobs per interviewer per slot
+FBK-05,10 Interviewer Portal & Feedback,TA sees all feedback for own visits; Admin sees all,10,Must,OPEN,GET /slots/:id/feedback with role-scoped access; blocked for other roles
+ADM-01,11 Administration & Settings,User management (role / location / active status),11,Must,OPEN,CRUD /admin/users; every change to admin_audit_log
+ADM-02,11 Administration & Settings,Cabin management (name / capacity / active); deactivate warns on future bookings,11,Must,OPEN,CRUD /admin/rooms; GET /admin/rooms/:id/conflicts before deactivation
+ADM-03,11 Administration & Settings,Per-location time rules (timezone / check-in window / grace / warning / slot length / EOD),11,Must,OPEN,PATCH /admin/locations/:id/settings; validates IANA timezone; admin_audit_log
+ADM-04,11 Administration & Settings,Feedback template management (criteria / scale / default),11,Must,OPEN,CRUD /admin/feedback-templates; mark one as default
+ADM-05,11 Administration & Settings,Admin audit log (actor / entity / action / before / after),11,Must,OPEN,GET /admin/audit; web: AuditLogPage with filters
+ADM-06,11 Administration & Settings,Data retention job: anonymise candidate data + delete photos after 3 years,13,Should,OPEN,Monthly repeatable worker job; retention period configurable by Admin (ADM-07)
+RPT-01,12 Reporting & Dashboard,Live metric tiles (expected / in lobby / in interview / overtime / checked out),12,Must,OPEN,metrics.tick socket event updates tiles without reload; counts only (no names/photos)
+RPT-02,12 Reporting & Dashboard,Live overtime slots list with minutes-over counter,12,Must,OPEN,Derived from metrics.tick or dedicated overtime socket event
+RPT-03,12 Reporting & Dashboard,Visit summary table with filters (date range / status / location / TA),12,Must,OPEN,GET /admin/metrics?from=&to=&location=; web: data table with sorting + paging
+RPT-04,12 Reporting & Dashboard,Cabin utilisation trend chart (shadcn Charts / Recharts),12,Must,OPEN,Bar/line chart of cabin-hours used per day over selected range
+RPT-05,12 Reporting & Dashboard,CSV exports (visit explorer / audit log),12,Must,OPEN,GET /admin/exports/visits.csv and /admin/exports/audit.csv
+QA-01,13 Quality & Hardening,WCAG 2.1 AA audit and fixes,13,Must,OPEN,Radix UI + shadcn covers most; manual audit for custom components
+QA-02,13 Quality & Hardening,OWASP Top 10 and ASVS Level 2 hardening,13,Must,OPEN,"Rate limiting, CSP, input sanitisation, secrets rotation plan"
+QA-03,13 Quality & Hardening,Performance baseline (95th-pct API reads < 300 ms at 50 concurrent users),13,Must,OPEN,k6 or autocannon load test against staging
