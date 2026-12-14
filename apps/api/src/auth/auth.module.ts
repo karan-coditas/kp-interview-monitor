@@ -9,6 +9,7 @@ import { RolesGuard } from './guards/roles.guard';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { LocalStrategy } from './strategies/local.strategy';
 
 @Module({
   imports: [PassportModule, JwtModule.register({}), PrismaModule],
@@ -18,6 +19,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     GoogleStrategy,
     JwtStrategy,
     JwtRefreshStrategy,
+    LocalStrategy,
     JwtAuthGuard,
     RolesGuard,
   ],

@@ -33,8 +33,8 @@ export class EventsGateway
   @WebSocketServer() server!: Server;
 
   private readonly logger = new Logger(EventsGateway.name);
-  private pubClient!: Redis;
-  private subClient!: Redis;
+  private readonly pubClient: Redis;
+  private readonly subClient: Redis;
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -42,13 +42,15 @@ export class EventsGateway
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
     private readonly eventsService: EventsService,
-  ) {}
-
-  onModuleInit(): void {
-    // Create dedicated pub/sub Redis clients (the shared one has maxRetriesPerRequest: 1
-    // which is incompatible with blocking subscribe commands).
+  ) {
+    // Create dedicated pub/sub Redis clients immediately so they are ready before
+    // afterInit fires (afterInit runs before onModuleInit in NestJS lifecycle).
     this.pubClient = new Redis(this.env.REDIS_URL, { maxRetriesPerRequest: null });
     this.subClient = new Redis(this.env.REDIS_URL, { maxRetriesPerRequest: null });
+  }
+
+  onModuleInit(): void {
+    // clients already created in constructor
   }
 
   async onModuleDestroy(): Promise<void> {

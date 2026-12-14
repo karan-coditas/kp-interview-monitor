@@ -3,6 +3,7 @@
  * Provides: 1 location, 5 cabins, 4 role users, 1 default feedback template.
  */
 import { PrismaClient, Role } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -60,21 +61,25 @@ async function main(): Promise<void> {
     console.log(`  Room: ${room.name} (${room.id})`);
   }
 
-  // 3. Users
+  // 3. Users (with local password for dev login)
+  const DEV_PASSWORD = 'Password1!';
+  const passwordHash = await bcrypt.hash(DEV_PASSWORD, 12);
   for (const { email, name, role } of USERS) {
     const user = await prisma.user.upsert({
       where: { email },
-      update: {},
+      update: { passwordHash },
       create: {
         email,
         name,
         role,
         locationId: LOCATION_ID,
         active: true,
+        passwordHash,
       },
     });
     console.log(`  User: ${user.name} <${user.email}> role=${user.role}`);
   }
+  console.log(`\nDev credentials — email: <above>, password: ${DEV_PASSWORD}`);
 
   // 4. Feedback template
   const template = await prisma.feedbackTemplate.upsert({

@@ -20,6 +20,8 @@ export function AdminUsersTab() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<AdminUser>>({});
+  const [settingPasswordFor, setSettingPasswordFor] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
 
   const { data: users, isLoading } = useQuery({
     queryKey: ['admin-users'],
@@ -36,6 +38,17 @@ export function AdminUsersTab() {
       setEditing(null);
     },
     onError: () => toast.error('Failed to update user'),
+  });
+
+  const setPasswordMutation = useMutation({
+    mutationFn: ({ id, password }: { id: string; password: string }) =>
+      adminApi.setUserPassword(id, password, accessToken!),
+    onSuccess: () => {
+      toast.success('Password updated');
+      setSettingPasswordFor(null);
+      setNewPassword('');
+    },
+    onError: () => toast.error('Failed to set password'),
   });
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -111,14 +124,53 @@ export function AdminUsersTab() {
                       Cancel
                     </Button>
                   </div>
+                ) : settingPasswordFor === u.id ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Min 8 chars"
+                      className="h-7 w-32 rounded border bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (newPassword.length < 8) {
+                          toast.error('Password must be at least 8 characters');
+                          return;
+                        }
+                        setPasswordMutation.mutate({ id: u.id, password: newPassword });
+                      }}
+                      disabled={setPasswordMutation.isPending}
+                    >
+                      Set
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => { setSettingPasswordFor(null); setNewPassword(''); }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => { setEditing(u.id); setDraft({}); }}
-                  >
-                    Edit
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => { setEditing(u.id); setDraft({}); }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => { setSettingPasswordFor(u.id); setNewPassword(''); }}
+                    >
+                      Set password
+                    </Button>
+                  </div>
                 )}
               </td>
             </tr>

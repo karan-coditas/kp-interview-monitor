@@ -67,8 +67,9 @@ model User {
   email     String  @unique
   name      String
   picture   String?
-  googleId  String? @unique
-  role      Role?
+  googleId     String? @unique
+  passwordHash String?
+  role         Role?
   locationId String?
   active    Boolean @default(true)
 

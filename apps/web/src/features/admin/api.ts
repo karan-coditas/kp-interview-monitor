@@ -115,6 +115,8 @@ export const adminApi = {
   getUsers: (token: string) => api.get<AdminUser[]>('/admin/users', token),
   updateUser: (id: string, body: Partial<AdminUser>, token: string) =>
     api.patch<AdminUser>(`/admin/users/${id}`, body, token),
+  setUserPassword: (id: string, password: string, token: string) =>
+    api.post<void>(`/admin/users/${id}/set-password`, { password }, token),
 
   // Rooms
   getRooms: (token: string) => api.get<Room[]>('/admin/rooms', token),

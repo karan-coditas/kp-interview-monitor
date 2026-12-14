@@ -2,14 +2,18 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
+  Post,
   UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
 import type { Role } from '@ivms/shared';
 import { roleSchema } from '@ivms/shared';
+import { AuthService } from '../auth/auth.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -33,7 +37,10 @@ interface Actor {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMIN')
 export class AdminUsersController {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private authService: AuthService,
+  ) {}
 
   @Get()
   listUsers() {
@@ -79,5 +86,29 @@ export class AdminUsersController {
     });
 
     return updated;
+  }
+
+  @Post(':id/set-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setPassword(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentUser() actor: Actor,
+  ): Promise<void> {
+    const schema = z.object({ password: z.string().min(8) });
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
+    }
+    await this.prisma.user.findUniqueOrThrow({ where: { id } });
+    await this.authService.setPassword(id, parsed.data.password);
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorId: actor.id,
+        entity: 'User',
+        entityId: id,
+        action: 'SET_PASSWORD',
+      },
+    });
   }
 }

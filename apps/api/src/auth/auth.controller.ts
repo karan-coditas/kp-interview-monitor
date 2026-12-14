@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -7,8 +8,10 @@ import {
   Post,
   Req,
   Res,
+  UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '@nestjs/passport';
 import type { Request, Response } from 'express';
@@ -80,6 +83,46 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   logout(@Res({ passthrough: true }) res: Response): void {
     res.clearCookie('refresh_token', { path: '/api/v1/auth/refresh' });
+  }
+
+  @Post('login')
+  @Public()
+  @UseGuards(AuthGuard('local'))
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  localLogin(
+    @Req() req: Request & { user: User },
+    @Res({ passthrough: true }) res: Response,
+  ): { accessToken: string } {
+    const accessToken = this.authService.signAccessToken(req.user);
+    const refreshToken = this.authService.signRefreshToken(req.user);
+    res.cookie('refresh_token', refreshToken, {
+      httpOnly: true,
+      secure: this.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: this.env.JWT_REFRESH_TTL_SECONDS * 1000,
+      path: '/api/v1/auth/refresh',
+    });
+    return { accessToken };
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async changePassword(
+    @Req() req: Request & { user: User },
+    @Body() body: unknown,
+  ): Promise<void> {
+    const schema = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(8),
+    });
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException(parsed.error.flatten().fieldErrors);
+    }
+    await this.authService.validateLocalUser(req.user.email, parsed.data.currentPassword);
+    await this.authService.setPassword(req.user.id, parsed.data.newPassword);
   }
 
   @Get('me')
