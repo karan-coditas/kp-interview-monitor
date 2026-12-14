@@ -16,6 +16,11 @@ x-app-env: &app-env
   S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
   SMTP_HOST: mailpit
   SMTP_PORT: 1025
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-placeholder-google-client-id.apps.googleusercontent.com}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-placeholder-google-client-secret}
+  GOOGLE_HD: ${GOOGLE_HD:-coditas.com}
+  JWT_SECRET: ${JWT_SECRET:-00000000000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff}
 
 services:
   postgres:

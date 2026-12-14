@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
+import { CandidatesModule } from './candidates/candidates.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { ConfigModule } from './config/config.module';
@@ -10,6 +11,7 @@ import { ENV, type Env } from './config/env';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { UploadsModule } from './uploads/uploads.module';
 import { VisitsModule } from './visits/visits.module';
 
 @Module({
@@ -34,6 +36,8 @@ import { VisitsModule } from './visits/visits.module';
     AuthModule,
     HealthModule,
     AdminModule,
+    CandidatesModule,
+    UploadsModule,
     VisitsModule,
   ],
   providers: [

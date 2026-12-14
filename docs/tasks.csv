@@ -5,12 +5,12 @@ PLAT-03,01 Platform & Deployment,CI/CD GitHub Actions pipeline,1,Must,DONE,forma
 PLAT-04,01 Platform & Deployment,orval API client generation from OpenAPI spec,13,Must,OPEN,orval.config.ts in apps/web; build fails on schema drift
 PLAT-05,01 Platform & Deployment,Playwright E2E test suite (happy path),13,Should,OPEN,Full flow: schedule → arrive → verify → start → checkout → feedback
 PLAT-06,01 Platform & Deployment,Testcontainers integration tests (state machine + slot engine),13,Should,OPEN,Real Postgres + Redis in test; no mocks for critical paths
-DB-01,01 Platform & Deployment,Prisma schema: all 12 tables + indexes + constraints,1,Must,OPEN,"users, locations, rooms, candidates, visits, interview_slots, extensions, gate_photos, visit_events, notifications, feedback, feedback_templates, admin_audit_log"
-DB-02,01 Platform & Deployment,Seed data (location / 5 cabins / default template / admin user),1,Must,OPEN,packages/db/prisma/seed.ts
-AUTH-01,02 Auth & Access Control,Google SSO sign-in (Passport + openid-client + hd claim restriction),2,Must,OPEN,"GET /auth/google, GET /auth/google/callback; personal Gmail rejected"
+DB-01,01 Platform & Deployment,Prisma schema: all 12 tables + indexes + constraints,1,Must,DONE,"13 models + 5 enums in packages/db/prisma/schema.prisma; migration 20261214081618_init_all_tables"
+DB-02,01 Platform & Deployment,Seed data (location / 5 cabins / default template / admin user),1,Must,DONE,packages/db/prisma/seed.ts; Pune HQ + 5 cabins + 4 role users + default feedback template
+AUTH-01,02 Auth & Access Control,Google SSO sign-in (Passport + openid-client + hd claim restriction),2,Must,DONE,"GET /auth/google, GET /auth/google/callback; hd claim restricts to GOOGLE_HD domain; personal Gmail rejected"
 AUTH-02,02 Auth & Access Control,First sign-in creates no-role user; waiting-for-access page,2,Must,DONE,POST /auth/google/callback creates users row with no role; web shows waiting page; WaitingForAccessPage bootstraps auth context from ?token= param
 AUTH-03,02 Auth & Access Control,Admin assigns role + location; deactivate users,2,Must,DONE,PATCH /admin/users/:id; deactivated users refused at login; writes admin_audit_log; GET /admin/users list
-AUTH-04,02 Auth & Access Control,JWT access token (15 min) + refresh token in httpOnly cookie,2,Must,OPEN,POST /auth/refresh rotates tokens; POST /auth/logout clears cookie
+AUTH-04,02 Auth & Access Control,JWT access token (15 min) + refresh token in httpOnly cookie,2,Must,DONE,POST /auth/refresh rotates tokens via jwt-refresh strategy; POST /auth/logout clears cookie; httpOnly sameSite=lax
 AUTH-05,02 Auth & Access Control,Session idle timeout per role (security 12 h / others 30 min),2,Must,OPEN,Configurable via location settings; enforced server-side
 AUTH-06,02 Auth & Access Control,Role-based guards on every API endpoint + UI route,2,Must,DONE,"APP_GUARD JwtAuthGuard + RolesGuard registered globally; @Public() decorator skips JWT on auth routes; 403 via ProblemDetailsFilter"
 AUTH-07,02 Auth & Access Control,Admin config changes require recent sign-in (15 min),2,Should,OPEN,AUTH-06 check on admin mutation endpoints
@@ -18,10 +18,10 @@ SM-01,03 Visit Lifecycle & Audit Trail,Single VisitTransitionService for all sta
 SM-02,03 Visit Lifecycle & Audit Trail,Reject invalid transitions with 409 problem-details,3,Must,DONE,ConflictException thrown by VisitTransitionService; mapped to RFC 9457 problem+json by global ProblemDetailsFilter
 SM-03,03 Visit Lifecycle & Audit Trail,Append-only visit_events log on every transition,3,Must,DONE,"VisitEventsService.append() called inside every VisitTransitionService.transition(); stores actor, actorRole, event, statusBefore, statusAfter, metadata"
 SM-04,03 Visit Lifecycle & Audit Trail,Admin visit explorer with full event timeline,12,Must,OPEN,GET /admin/events?visitId=; UI shows actor + time + before/after for each event
-CAN-01,04 Candidate Management,Create candidate (name / email / phone / ID masked / photo),4,Must,OPEN,POST /candidates; 422 on missing fields; 403 for non-TA
-CAN-02,04 Candidate Management,Upload reference photo via pre-signed MinIO URL,4,Must,OPEN,POST /uploads/presign returns 5-min signed PUT URL; photo key stored on candidate
-CAN-03,04 Candidate Management,Duplicate detection on email + phone; offer reuse,4,Must,OPEN,409 with existing candidate id if (email, phone) match; UI offers to reuse
-CAN-04,04 Candidate Management,Search candidates by name / email / phone,4,Should,OPEN,GET /candidates?search=; used in visit scheduler combobox
+CAN-01,04 Candidate Management,Create candidate (name / email / phone / ID masked / photo),4,Must,DONE,POST /candidates; Zod validation; 422 on missing fields; TA-only via @Roles guard
+CAN-02,04 Candidate Management,Upload reference photo via pre-signed MinIO URL,4,Must,DONE,POST /uploads/presign returns 5-min signed PUT URL (300s); forcePathStyle for MinIO; TA+SECURITY roles
+CAN-03,04 Candidate Management,Duplicate detection on email + phone; offer reuse,4,Must,DONE,Prisma P2002 caught in CandidatesService.create(); 409 with existing candidate id in detail
+CAN-04,04 Candidate Management,Search candidates by name / email / phone,4,Should,DONE,GET /candidates?search=; case-insensitive OR across name/email/phone; top 20 results; TA+ADMIN
 CAN-05,04 Candidate Management,Edit candidate (before first check-in); every change logged,4,Should,OPEN,PATCH /candidates/:id; forbidden after first check-in
 VIS-01,05 Visit Scheduling & Invitations,Create visit with one or more rounds (cabin / interviewers / time),5,Must,OPEN,"POST /visits; rounds numbered by start time; visit_events row on create"
 VIS-02,05 Visit Scheduling & Invitations,Cabin double-booking: DB exclusion constraint + live API check,5,Must,OPEN,"EXCLUDE USING gist on interview_slots; GET /rooms/availability; 409 on clash"

@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { Redis } from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
+import { Public } from '../auth/decorators/public.decorator';
 
 const CHECK_TIMEOUT_MS = 2000;
 
@@ -21,6 +22,7 @@ function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
  */
 @ApiTags('system')
 @Controller()
+@Public()
 export class HealthController {
   constructor(
     private readonly prisma: PrismaService,

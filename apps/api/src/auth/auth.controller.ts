@@ -18,7 +18,6 @@ import { Public } from './decorators/public.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 @Controller('auth')
-@Public()
 export class AuthController {
   constructor(
     private authService: AuthService,
@@ -26,12 +25,14 @@ export class AuthController {
   ) {}
 
   @Get('google')
+  @Public()
   @UseGuards(AuthGuard('google'))
   googleLogin() {
     // Passport redirects to Google; this handler is never reached.
   }
 
   @Get('google/callback')
+  @Public()
   @UseGuards(AuthGuard('google'))
   googleCallback(@Req() req: Request & { user: User }, @Res() res: Response) {
     const accessToken = this.authService.signAccessToken(req.user);
