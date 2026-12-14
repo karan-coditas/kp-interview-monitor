@@ -1,6 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Role, VisitStatus } from '@ivms/shared';
+import { SOCKET_EVENTS } from '@ivms/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { EventsService } from '../gateway/events.service';
 import { VisitEventsService } from './visit-events.service';
 
 /** All legal (from → to) status transitions for a Visit. */
@@ -43,6 +45,7 @@ export class VisitTransitionService {
   constructor(
     private prisma: PrismaService,
     private events: VisitEventsService,
+    private eventsGateway: EventsService,
   ) {}
 
   async transition(opts: TransitionOptions) {
@@ -70,6 +73,14 @@ export class VisitTransitionService {
       statusBefore: from,
       statusAfter: opts.to,
       metadata: opts.reason ? { reason: opts.reason, ...opts.metadata } : opts.metadata,
+    });
+
+    // RPT-01 — notify Admin dashboard of status change so metric tiles update
+    this.eventsGateway.emitToAdmin(SOCKET_EVENTS.METRICS_TICK, {
+      visitId: opts.visitId,
+      locationId: updated.locationId,
+      from,
+      to: opts.to,
     });
 
     return updated;
